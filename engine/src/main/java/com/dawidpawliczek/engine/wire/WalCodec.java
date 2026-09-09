@@ -10,8 +10,7 @@ public final class WalCodec {
     private WalCodec() {}
 
     // cancel  (tag 0, 33B): [1B tag][8B sourceOffset][8B timestamp][8B orderId][8B userId]
-    // place   (tag 1, 51B): [1B tag][8B sourceOffset][8B timestamp][8B id][8B userId][1B side][8B price][1B market][8B
-    // qty]
+    // place   (tag 1, 51B): [1B tag][8B sourceOffset][8B timestamp][8B id][8B userId][1B side][8B price][1B market][8B quantity]
     // deposit (tag 2, 34B): [1B tag][8B sourceOffset][8B timestamp][8B userId][1B asset][8B quantity]
     private static final byte TAG_CANCEL = 0;
     private static final byte TAG_PLACE = 1;
