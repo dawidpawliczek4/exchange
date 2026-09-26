@@ -12,7 +12,7 @@
   decisions L1–L8, invariants, new classes, `OrderService` changes, implementation
   order.
 - [thesis-plan.md](thesis-plan.md) — the engineering-thesis plan this repo serves:
-  scope, decisions D1–D19, schedule, cut order. Check it before proposing new scope.
+  scope, decisions R1–R20, schedule, cut order. Check it before proposing new scope.
 - [adr/](adr/README.md) — architecture decision records.
 
 Script usage for the benchmark analysis pipeline lives next to the scripts:
