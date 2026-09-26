@@ -5,9 +5,22 @@ use super::{Asset, OrderId, Side, UserId};
 // deposit (type 2, 18 B): [1 type][8 userId][1 asset][8 qty]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OrderCommand {
-    Place { user_id: UserId, side: Side, price: i64, market: bool, quantity: i64 },
-    Cancel { user_id: UserId, id: OrderId },
-    Deposit { user_id: UserId, asset: Asset, quantity: i64 },
+    Place {
+        user_id: UserId,
+        side: Side,
+        price: i64,
+        market: bool,
+        quantity: i64,
+    },
+    Cancel {
+        user_id: UserId,
+        id: OrderId,
+    },
+    Deposit {
+        user_id: UserId,
+        asset: Asset,
+        quantity: i64,
+    },
 }
 
 pub const TYPE_PLACE: u8 = 0;
@@ -29,7 +42,13 @@ pub fn encode(cmd: &OrderCommand) -> Vec<u8> {
 
 pub fn encode_into(cmd: &OrderCommand, out: &mut Vec<u8>) {
     match *cmd {
-        OrderCommand::Place { user_id, side, price, market, quantity } => {
+        OrderCommand::Place {
+            user_id,
+            side,
+            price,
+            market,
+            quantity,
+        } => {
             out.push(TYPE_PLACE);
             put_i64(out, user_id.0);
             out.push(side.to_wire());
@@ -42,7 +61,11 @@ pub fn encode_into(cmd: &OrderCommand, out: &mut Vec<u8>) {
             put_i64(out, user_id.0);
             put_i64(out, id.0);
         }
-        OrderCommand::Deposit { user_id, asset, quantity } => {
+        OrderCommand::Deposit {
+            user_id,
+            asset,
+            quantity,
+        } => {
             out.push(TYPE_DEPOSIT);
             put_i64(out, user_id.0);
             out.push(asset.to_wire());
@@ -58,12 +81,20 @@ pub enum DecodeError {
 }
 
 fn i64_at(bytes: &[u8], at: usize) -> Result<i64, DecodeError> {
-    let slice = bytes.get(at..at + 8).ok_or(DecodeError::TooShort { need: at + 8, got: bytes.len() })?;
-    Ok(i64::from_be_bytes(slice.try_into().expect("get(at..at + 8) returns 8 bytes")))
+    let slice = bytes.get(at..at + 8).ok_or(DecodeError::TooShort {
+        need: at + 8,
+        got: bytes.len(),
+    })?;
+    Ok(i64::from_be_bytes(
+        slice.try_into().expect("get(at..at + 8) returns 8 bytes"),
+    ))
 }
 
 fn u8_at(bytes: &[u8], at: usize) -> Result<u8, DecodeError> {
-    bytes.get(at).copied().ok_or(DecodeError::TooShort { need: at + 1, got: bytes.len() })
+    bytes.get(at).copied().ok_or(DecodeError::TooShort {
+        need: at + 1,
+        got: bytes.len(),
+    })
 }
 
 pub fn decode(bytes: &[u8]) -> Result<OrderCommand, DecodeError> {
@@ -84,14 +115,17 @@ pub fn decode(bytes: &[u8]) -> Result<OrderCommand, DecodeError> {
             asset: Asset::from_wire(u8_at(bytes, 9)?),
             quantity: i64_at(bytes, 10)?,
         }),
-        value => Err(DecodeError::UnknownType { what: "order command", value }),
+        value => Err(DecodeError::UnknownType {
+            what: "order command",
+            value,
+        }),
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use crate::wire::command::{decode, OrderCommand};
     use crate::wire::command::encode;
+    use crate::wire::command::{OrderCommand, decode};
     use crate::wire::{Asset, OrderId, Side, UserId};
 
     #[test]
@@ -104,54 +138,43 @@ mod tests {
             quantity: 123,
         };
 
-        assert_eq!(
-            decode(&encode(&cmd)),
-            Ok(cmd)
-        )
+        assert_eq!(decode(&encode(&cmd)), Ok(cmd))
     }
 
     #[test]
     fn roundtrip_cancel() {
-
         let cmd = OrderCommand::Cancel {
             user_id: UserId(12),
-            id: OrderId(42)
+            id: OrderId(42),
         };
 
-        assert_eq!(
-            decode(&encode(&cmd)),
-            Ok(cmd)
-        )
+        assert_eq!(decode(&encode(&cmd)), Ok(cmd))
     }
 
     #[test]
     fn roundtrip_deposit() {
-
         let cmd = OrderCommand::Deposit {
             user_id: UserId(1),
             asset: Asset::Quote,
             quantity: 10_000,
         };
 
-        assert_eq!(
-            decode(&encode(&cmd)),
-            Ok(cmd)
-        )
+        assert_eq!(decode(&encode(&cmd)), Ok(cmd))
     }
 
     #[test]
     fn encode_to_bytes() {
-        let cmd = OrderCommand::Place { user_id: UserId(7), side: Side::Buy, price: 100, market: false, quantity: 5 };
+        let cmd = OrderCommand::Place {
+            user_id: UserId(7),
+            side: Side::Buy,
+            price: 100,
+            market: false,
+            quantity: 5,
+        };
         let expected: [u8; 27] = [
-            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-            0x07, 0x01,
-            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x64,
-            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-            0x05,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x07, 0x01, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x64, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x05,
         ];
-        assert_eq!(
-            encode(&cmd),
-            expected
-        )
+        assert_eq!(encode(&cmd), expected)
     }
 }

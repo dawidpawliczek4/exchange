@@ -7,7 +7,10 @@ pub struct OrderId(pub i64);
 pub struct UserId(pub i64);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Side { Buy, Sell }
+pub enum Side {
+    Buy,
+    Sell,
+}
 impl Side {
     pub fn to_wire(self) -> u8 {
         match self {
@@ -22,7 +25,10 @@ impl Side {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Asset { Quote, Base }
+pub enum Asset {
+    Quote,
+    Base,
+}
 impl Asset {
     pub fn to_wire(self) -> u8 {
         match self {
@@ -33,21 +39,5 @@ impl Asset {
 
     pub fn from_wire(b: u8) -> Asset {
         if b == 0 { Asset::Quote } else { Asset::Base }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Order {
-    pub id: OrderId,
-    pub user_id: UserId,
-    pub side: Side,
-    pub price: i64,
-    pub market: bool,
-    pub quantity: i64,
-}
-
-impl Order {
-    pub fn reduce(&mut self, by: i64) {
-        self.quantity -= by;
     }
 }

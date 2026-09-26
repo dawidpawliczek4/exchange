@@ -14,8 +14,6 @@ fn main() {
         exit(2);
     }
 
-    // hexdump(&args[1]);
-
     let data: Vec<u8> = match fs::read(&args[1]) {
         Ok(b) => b,
         Err(e) => {
@@ -28,8 +26,6 @@ fn main() {
         Ok(s) => println!("{s}"),
         Err(e) => println!("Error: {e}"),
     }
-
-    return;
 
     if data.len() < 9 {
         eprintln!("file shorter than one frame header");
@@ -47,6 +43,8 @@ fn main() {
     };
 
     println!("frame: len={len} crc=0x{crc:08x} tag={tag} ({kind})");
+    let s: String = data.iter().map(|b| format!("{b:02x}")).collect();
+    println!("data: {s}");
 }
 
 fn hexdump(path: &str) {
