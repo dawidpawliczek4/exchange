@@ -1,6 +1,6 @@
 # Benchmarks — state, results, credibility
 
-As of 2026-08-27. What has been measured in `:benchmark` so far, how much to trust the
+As of 2026-09-27. What has been measured in `:benchmark` so far, how much to trust the
 numbers, and what follows for the thesis. Sources: code in `benchmark/src/jmh/`, data in
 `benchmark/results/`, pipeline in `benchmark/analysis/` (usage:
 [benchmark/analysis/README.md](../benchmark/analysis/README.md)).
@@ -57,6 +57,9 @@ Interpretation:
   (c) shifting code-path mix — the wider the book, the fewer matches and the more
   insertions. Separating them: `-prof gc` + a counter of actual matches (in the backlog).
 
+These numbers predate the open-order index of ADR-0008; the book is now ~23 ns/op slower,
+see section 4.
+
 ## 3. Open loop: latency as a function of arrival rate
 
 `LatencyBenchmark` is the thesis plan's measurement apparatus in its first working
@@ -101,11 +104,43 @@ Two observations, both thesis-ready:
    this — it is exactly the artefact the apparatus is open for. Lower rates have similar
    maxima but rarer, hence the divergence only past p99.
 
-Credibility: same caveats as section 4 (laptop, throttling, background load) plus the
+Credibility: same caveats as section 5 (laptop, throttling, background load) plus the
 in-memory WAL — the numbers are exploratory; the final campaign runs with `@Fork(10)` on
 a desktop Linux box after code freeze.
 
-## 4. Are these numbers credible
+## 4. OrderBook after ADR-0008: the open-order index and the dropped monitor
+
+Run `2026-09-27_orderbook-unsync/` (same machine and configuration as section 2, on AC):
+one back-to-back pair of `matchBatch` sweeps, `before-r1` from `d2efa61` (all four
+`OrderBook` methods `synchronized`) and `after-r1` from `d884f28` (modifier removed). The
+planned second pair was aborted, so there is **no repeatability check** — one pair only.
+
+| spread | July (ns/op) | before-r1 (ns/op) | after-r1 (ns/op) | July → before | before → after |
+|--------|--------------|-------------------|------------------|---------------|----------------|
+| 10     | 48.5         | 71.6 ± 0.7%       | 67.2 ± 0.3%      | +23.1         | −4.4 (−6.2%)   |
+| 100    | 62.7         | 86.0 ± 0.4%       | 82.1 ± 0.3%      | +23.3         | −3.8 (−4.5%)   |
+| 1000   | 83.0         | 106.2 ± 1.6%      | 100.1 ± 1.1%     | +23.2         | −6.1 (−5.8%)   |
+| 10000  | 106.9        | 122.5 ± 1.6%      | 120.6 ± 1.3%     | +15.6         | −1.9 (−1.5%)   |
+
+Two findings:
+
+1. **The book got ~23 ns/op slower since July, and the prime suspect is the open-order
+   index** (`HashMap<OpenKey, Order>` added in `d2efa61` for the duplicate check and cancel
+   by `clientOrderId`). Every resting order now allocates an `OpenKey` record and does a
+   `HashMap.put`; every full fill of a maker does a `remove`. The delta is flat across
+   spreads 10–1000, the shape of a fixed per-order cost rather than one that grows with
+   the book. `synchronized` was already there in July, so the monitor is not the cause.
+   Not yet proven: other changes landed in between (`Order` grew by a `clientOrderId`
+   field; the per-event `clock.getAsLong()` call went away, which should speed things up),
+   and between-run repeatability on this laptop is ~10% (section 5) — although +23 ns on
+   48 ns is ~48%, far outside that. Why spread=10000 shows a smaller delta is open.
+   Confirming it is an A/B with the index removed (backlog).
+2. **Dropping the redundant monitor saves ~2–6 ns/op (1.5–6%)** — every point faster,
+   intervals disjoint for spreads 10–1000 (they overlap at 10000), consistent with one
+   uncontended CAS per call (no biased locking since JDK 15, JEP 374). Direction
+   credible, magnitude at the edge of what one laptop pair can resolve.
+
+## 5. Are these numbers credible
 
 **Yes — as exploratory results. No — as thesis numbers.** Concretely:
 
@@ -135,7 +170,7 @@ What undermines the numbers (all known and recorded, nothing hidden):
    degradation) will hold; the specific numbers may not. Gaussian generator in the
    backlog, LOBSTER validation planned.
 
-## 5. Methodological findings (thesis material in their own right)
+## 6. Methodological findings (thesis material in their own right)
 
 1. **`@Fork(1)` makes the reported error a fiction** — it measures only within-JVM
    spread and excludes JVM-to-JVM variance, which is the larger term.
@@ -157,7 +192,7 @@ Operational traps (already paid for — see also the gotchas in
   measure only the book, add `includes = listOf("OrderBookBenchmark")` to the `jmh {}`
   block in `benchmark/build.gradle.kts`.
 
-## 6. What these benchmarks do NOT measure
+## 7. What these benchmarks do NOT measure
 
 `matchBatch` is a closed loop on the pure book: **operation cost**, not latency. The
 latency distribution at a given arrival rate is `LatencyBenchmark` (section 3) — but so
@@ -169,7 +204,7 @@ far with an in-memory WAL, i.e. without the cost of durability. Division of labo
 | `LatencyBenchmark` | latency distribution at a given λ | engine + queue, WAL in memory |
 | (future run with `FileCommandLog`) | what does the persistence strategy add | system, WAL on disk |
 
-## 7. Measurement backlog
+## 8. Measurement backlog
 
 - [ ] `includes = listOf("OrderBookBenchmark")` in `jmh {}`
 - [ ] `-prof gc` + match counter — decompose the convexity in section 2
@@ -177,4 +212,6 @@ far with an in-memory WAL, i.e. without the cost of durability. Division of labo
 - [ ] Gaussian generator (sigma as `@Param`), generation in `@Setup(Level.Trial)`, fixed seed
 - [ ] Pre-filling the book to a given depth in `@Setup`
 - [ ] `LatencyBenchmark` with `FileCommandLog` — group fsync vs per-record vs none (measurement 3 of the thesis plan)
+- [ ] A/B of `matchBatch` with the open-order index removed — confirm it explains the +23 ns/op of section 4; if so, consider a primitive-keyed map (no `OpenKey` allocation)
+- [ ] Second before/after pair for the dropped monitor (section 4) — repeatability check
 - [ ] Re-run the whole sweep on the measurement machine after code freeze

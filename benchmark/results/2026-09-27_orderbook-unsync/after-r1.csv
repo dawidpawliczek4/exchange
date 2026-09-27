@@ -1,0 +1,33 @@
+# benchmark: com.dawidpawliczek.benchmark.OrderBookBenchmark.matchBatch
+# swept_param: spread
+# date: 2026-09-27
+# git_commit: d884f28
+# git_dirty: true
+#
+# jmh_mode: thrpt
+# jdk: 25.0.2, OpenJDK 64-Bit Server VM, 25.0.2+10-LTS
+# vm_options: -Xms2g -Xmx2g -XX:+AlwaysPreTouch
+# forks: 10
+# warmup: 10 x 1 s
+# measurement: 20 x 1 s
+#
+# machine: Apple M4 Pro, 14 cores, 24 GB RAM
+# os: macOS 27.0
+# WARNING: confirm this was a quiet machine with fixed clocks before citing.
+#
+# question: what does the redundant monitor on OrderBook cost under single-writer?
+# measured: 2026-09-27 (runs started 20:01 before-r1, 20:21 after-r1)
+# code: d884f28 (synchronized removed); jar built from that commit, clean tree
+# run order: before-r1, after-r1 back to back; the planned second pair (before-r2, after-r2) was aborted, so this is ONE pair only
+# batch: 50000 orders per invocation
+# workload: uniform price in [10000-spread, 10000+spread], side fair coin, qty 1..10, limit orders only, seed 42
+# WARNING: laptop on AC, thermal throttling not controlled; exploratory, one pair, no repeatability check
+#
+# price_levels = 2*spread + 1
+# error = half-width of the 99.9% confidence interval, as reported by JMH
+#
+spread,price_levels,ops_per_s,error_ops_per_s,rel_error_pct,ns_per_op,rel_throughput_pct,samples
+10,21,14885941.994,39468.804,0.265,67.177,100.000,200
+100,201,12178035.182,32048.300,0.263,82.115,81.809,200
+1000,2001,9992531.256,109120.177,1.092,100.075,67.127,200
+10000,20001,8289166.010,106706.717,1.287,120.639,55.685,200
