@@ -11,14 +11,19 @@ class CommandCodecTest {
 
     @Test
     void commandRoundTrip() {
-        var cmd = new PlaceOrderCommand(42, Side.BUY, 100, false, 5);
+        var cmd = new PlaceOrderCommand(42, 1001, Side.BUY, 100, false, 5);
         assertEquals(cmd, CommandCodec.decode(CommandCodec.encode(cmd)));
     }
 
     @Test
     void commandRoundTripSellMarket() {
-        var cmd = new PlaceOrderCommand(7, Side.SELL, 0, true, 99);
+        var cmd = new PlaceOrderCommand(7, 1002, Side.SELL, 0, true, 99);
         assertEquals(cmd, CommandCodec.decode(CommandCodec.encode(cmd)));
+    }
+
+    @Test
+    void placeCommandIs35Bytes() {
+        assertEquals(35, CommandCodec.encode(new PlaceOrderCommand(1, 2, Side.BUY, 3, false, 4)).length);
     }
 
     @Test

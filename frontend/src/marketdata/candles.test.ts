@@ -52,9 +52,7 @@ describe('toBar', () => {
 describe('isTrade', () => {
   it('tells a trade frame from a cancel frame on the same socket', () => {
     expect(isTrade(trade(BUCKET, 1))).toBe(true)
-    expect(isTrade({ seq: 1, timestamp: BUCKET, userId: 1, orderId: 1, status: 'CANCELED' })).toBe(
-      false,
-    )
+    expect(isTrade({ seq: 1, timestamp: BUCKET, userId: 1, orderId: 1 })).toBe(false)
   })
 })
 

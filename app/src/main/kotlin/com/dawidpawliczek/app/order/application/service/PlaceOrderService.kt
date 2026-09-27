@@ -16,7 +16,7 @@ class PlaceOrderService(
     }
 
     private fun validate(orderRequest: PlaceOrderCommand) {
-        if (orderRequest.price <= 0 || orderRequest.quantity <= 0) {
+        if (orderRequest.price <= 0 || orderRequest.quantity <= 0 || orderRequest.clientOrderId <= 0) {
             throw IllegalArgumentException("Invalid request")
         }
     }

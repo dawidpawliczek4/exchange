@@ -4,8 +4,8 @@ import com.dawidpawliczek.app.ExchangeApplication
 import com.dawidpawliczek.app.auth.AuthTokens
 import com.dawidpawliczek.app.auth.user.UserRepository
 import com.dawidpawliczek.app.marketData.application.model.Candle
+import com.dawidpawliczek.app.order.adapter.inbound.dto.PlaceOrderResponse
 import com.dawidpawliczek.contracts.Asset
-import com.dawidpawliczek.contracts.CancelStatus
 import com.dawidpawliczek.contracts.Topics
 import com.dawidpawliczek.contracts.command.CommandCodec
 import com.dawidpawliczek.contracts.command.DepositCommand
@@ -162,14 +162,13 @@ class TradeFlowE2eTest {
                 ContainerTestUtils.waitForAssignment(container, 1)
             }
 
-            postOrder(tokens.accessToken, "SELL", 100, 5)
-            cancelOrder(tokens.accessToken, 0)
+            val clientOrderId = postOrder(tokens.accessToken, "SELL", 100, 5)
+            cancelOrder(tokens.accessToken, clientOrderId)
 
             val json = messages.poll(30, TimeUnit.SECONDS)
             assertNotNull(json, "no cancel event arrived on /marketdata within 30s")
 
             val event = mapper.readValue(json, CancelEvent::class.java)
-            assertEquals(CancelStatus.CANCELED, event.status())
             assertEquals(0L, event.orderId())
             assertEquals(userId, event.userId())
             assertTrue(event.seq() > 0)
@@ -239,11 +238,11 @@ class TradeFlowE2eTest {
 
     private fun cancelOrder(
         token: String,
-        id: Long,
+        clientOrderId: Long,
     ) {
         client
             .delete()
-            .uri("/order/$id")
+            .uri("/order/$clientOrderId")
             .header("Authorization", "Bearer $token")
             .exchange()
             .expectStatus()
@@ -255,7 +254,7 @@ class TradeFlowE2eTest {
         side: String,
         price: Long,
         quantity: Long,
-    ) {
+    ): Long =
         client
             .post()
             .uri("/order")
@@ -265,7 +264,10 @@ class TradeFlowE2eTest {
             .exchange()
             .expectStatus()
             .isAccepted()
-    }
+            .expectBody(PlaceOrderResponse::class.java)
+            .returnResult()
+            .responseBody!!
+            .clientOrderId
 
     private fun collector(messages: BlockingQueue<String>) =
         object : TextWebSocketHandler() {

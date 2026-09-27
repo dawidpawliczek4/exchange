@@ -25,7 +25,7 @@ public final class Workload {
             long price = mid + (rnd.nextInt(2 * spread + 1) - spread);
             long qty = 1 + rnd.nextInt(10);
             long userId = i % 100;
-            cmds[i] = new PlaceOrderCommand(userId, side, price, false, qty);
+            cmds[i] = new PlaceOrderCommand(userId, i + 1, side, price, false, qty);
         }
         return cmds;
     }

@@ -3,8 +3,10 @@ package com.dawidpawliczek.engine.domain;
 import com.dawidpawliczek.contracts.Asset;
 import com.dawidpawliczek.contracts.RejectReason;
 import com.dawidpawliczek.contracts.event.AccountEvent;
+import com.dawidpawliczek.contracts.event.CancelRejected;
 import com.dawidpawliczek.contracts.event.DepositAccepted;
 import com.dawidpawliczek.contracts.event.DepositRejected;
+import com.dawidpawliczek.contracts.event.OrderAccepted;
 import com.dawidpawliczek.contracts.event.OrderRejected;
 import java.util.HashMap;
 
@@ -87,7 +89,15 @@ public class Ledger {
         walletHashMap.get(sellerId).cash += price * quantity;
     }
 
-    public OrderRejected orderRejected(long userId, long timestamp) {
-        return new OrderRejected(++seq, timestamp, userId, RejectReason.NSF);
+    public OrderRejected orderRejected(long userId, long clientOrderId, RejectReason reason, long timestamp) {
+        return new OrderRejected(++seq, timestamp, userId, clientOrderId, reason);
+    }
+
+    public OrderAccepted orderAccepted(long userId, long clientOrderId, long orderId, long timestamp) {
+        return new OrderAccepted(++seq, timestamp, userId, clientOrderId, orderId);
+    }
+
+    public CancelRejected cancelRejected(long userId, long clientOrderId, long timestamp) {
+        return new CancelRejected(++seq, timestamp, userId, clientOrderId);
     }
 }

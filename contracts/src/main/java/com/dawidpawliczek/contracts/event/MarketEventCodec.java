@@ -1,6 +1,5 @@
 package com.dawidpawliczek.contracts.event;
 
-import com.dawidpawliczek.contracts.CancelStatus;
 import com.dawidpawliczek.contracts.Trade;
 import java.nio.ByteBuffer;
 
@@ -10,14 +9,12 @@ public final class MarketEventCodec {
 
     // seq(8) + timestamp(8) + type(1), followed by the type-specific body
     // trade  (type 0): [header][48B trade]
-    // cancel (type 1): [header][8B userId][8B orderId][1B status]
+    // cancel (type 1): [header][8B userId][8B orderId]
     private static final int HEADER_SIZE = 8 + 8 + 1;
     private static final int TRADE_BODY_SIZE = 8 * 6;
-    private static final int CANCEL_BODY_SIZE = 8 + 8 + 1;
+    private static final int CANCEL_BODY_SIZE = 8 + 8;
     private static final byte TYPE_TRADE = 0;
     private static final byte TYPE_CANCEL = 1;
-    private static final byte STATUS_CANCELED = 0;
-    private static final byte STATUS_REJECTED = 1;
 
     public static byte[] encode(MarketEvent event) {
         return switch (event) {
@@ -42,7 +39,6 @@ public final class MarketEventCodec {
                 b.put(TYPE_CANCEL);
                 b.putLong(ce.userId());
                 b.putLong(ce.orderId());
-                b.put(statusToByte(ce.status()));
                 yield b.array();
             }
         };
@@ -59,23 +55,8 @@ public final class MarketEventCodec {
                         seq,
                         timestamp,
                         new Trade(b.getLong(), b.getLong(), b.getLong(), b.getLong(), b.getLong(), b.getLong()));
-            case TYPE_CANCEL -> new CancelEvent(seq, timestamp, b.getLong(), b.getLong(), statusFromByte(b.get()));
+            case TYPE_CANCEL -> new CancelEvent(seq, timestamp, b.getLong(), b.getLong());
             default -> throw new IllegalArgumentException("Unknown market event type: " + type);
-        };
-    }
-
-    private static byte statusToByte(CancelStatus status) {
-        return switch (status) {
-            case CANCELED -> STATUS_CANCELED;
-            case REJECTED -> STATUS_REJECTED;
-        };
-    }
-
-    private static CancelStatus statusFromByte(byte status) {
-        return switch (status) {
-            case STATUS_CANCELED -> CancelStatus.CANCELED;
-            case STATUS_REJECTED -> CancelStatus.REJECTED;
-            default -> throw new IllegalArgumentException("Unknown cancel status: " + status);
         };
     }
 }

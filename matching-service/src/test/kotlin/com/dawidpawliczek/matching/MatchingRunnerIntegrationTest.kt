@@ -13,6 +13,7 @@ import com.dawidpawliczek.contracts.event.AccountEventCodec
 import com.dawidpawliczek.contracts.event.DepositAccepted
 import com.dawidpawliczek.contracts.event.MarketEvent
 import com.dawidpawliczek.contracts.event.MarketEventCodec
+import com.dawidpawliczek.contracts.event.OrderAccepted
 import com.dawidpawliczek.contracts.event.OrderRejected
 import com.dawidpawliczek.contracts.event.TradeEvent
 import com.dawidpawliczek.engine.application.OrderService
@@ -152,15 +153,17 @@ class MatchingRunnerIntegrationTest {
         throw AssertionError("timed out waiting for: $description")
     }
 
+    private var nextClientOrderId = 1L
+
     private fun sell(
         price: Long,
         quantity: Long,
-    ) = PlaceOrderCommand(1, Side.SELL, price, false, quantity)
+    ) = PlaceOrderCommand(1, nextClientOrderId++, Side.SELL, price, false, quantity)
 
     private fun buy(
         price: Long,
         quantity: Long,
-    ) = PlaceOrderCommand(2, Side.BUY, price, false, quantity)
+    ) = PlaceOrderCommand(2, nextClientOrderId++, Side.BUY, price, false, quantity)
 
     private fun seeds() =
         arrayOf<OrderCommand>(
@@ -238,6 +241,21 @@ class MatchingRunnerIntegrationTest {
     }
 
     @Test
+    fun acceptedOrderReachesAccountTopicKeyedByUser() {
+        createTopics()
+        produceCommands(DepositCommand(1, Asset.BASE, 10), PlaceOrderCommand(1, 77, Side.SELL, 100, false, 5))
+
+        MatchingRunner(kafka.bootstrapServers, dir.resolve("journal.bin")).use { runner ->
+            runner.start()
+            awaitUntil("runner committed offset 2") { committedOffset() == 2L }
+        }
+
+        val (key, event) = readAllAccountEvents().last()
+        assertEquals("1", key)
+        assertEquals(OrderAccepted(2, event.timestamp(), 1, 77, 0), event)
+    }
+
+    @Test
     fun nsfOrderEmitsOrderRejectedOnAccountTopic() {
         createTopics()
         produceCommands(buy(100, 5))
@@ -267,7 +285,8 @@ class MatchingRunnerIntegrationTest {
             awaitUntil("runner1 committed offset 4") { committedOffset() == 4L }
         }
 
-        produceCommands(sell(101, 5), buy(101, 5), PlaceOrderCommand(3, Side.BUY, 100, false, 1))
+        val broke = PlaceOrderCommand(3, 1, Side.BUY, 100, false, 1)
+        produceCommands(sell(101, 5), buy(101, 5), broke)
         val neverFlushedMarket = mutableListOf<MarketEvent>()
         val neverFlushedAccount = mutableListOf<AccountEvent>()
         val log = FileCommandLog(journal)
@@ -278,15 +297,15 @@ class MatchingRunnerIntegrationTest {
                 { neverFlushedAccount.addAll(it) },
                 System::currentTimeMillis,
                 1,
-                2,
+                4,
             )
         crashed.submit(sell(101, 5), 4).join()
         crashed.submit(buy(101, 5), 5).join()
-        crashed.submit(PlaceOrderCommand(3, Side.BUY, 100, false, 1), 6).join()
+        crashed.submit(broke, 6).join()
         crashed.close()
         log.close()
         assertEquals(1, neverFlushedMarket.size)
-        assertEquals(1, neverFlushedAccount.size)
+        assertEquals(3, neverFlushedAccount.size)
         assertEquals(listOf(Trade(0, 1, 1, 2, 100, 5)), readAllTrades())
 
         MatchingRunner(kafka.bootstrapServers, journal).use { runner ->
@@ -305,8 +324,8 @@ class MatchingRunnerIntegrationTest {
         assertEquals(neverFlushedMarket, marketEvents.drop(1))
 
         val accountEvents = readAllAccountEvents()
-        assertEquals(listOf("1", "2", "3"), accountEvents.map { it.first })
-        assertEquals(listOf(1L, 2L, 3L), accountEvents.map { it.second.seq() })
-        assertEquals(neverFlushedAccount, accountEvents.drop(2).map { it.second })
+        assertEquals(listOf("1", "2", "1", "2", "1", "2", "3", "1"), accountEvents.map { it.first })
+        assertEquals((1L..8L).toList(), accountEvents.map { it.second.seq() })
+        assertEquals(neverFlushedAccount, accountEvents.drop(4).take(3).map { it.second })
     }
 }

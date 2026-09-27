@@ -1,9 +1,10 @@
 package com.dawidpawliczek.engine;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.dawidpawliczek.contracts.CancelStatus;
 import com.dawidpawliczek.contracts.Side;
 import com.dawidpawliczek.contracts.Trade;
 import com.dawidpawliczek.contracts.event.CancelEvent;
@@ -19,11 +20,11 @@ public class OrderBookTest {
     void testLimitSellThenLimitBuy() {
         var ob = new OrderBook();
 
-        var S1 = new Order(1, 10, Side.SELL, 100, false, 10);
-        var S2 = new Order(2, 20, Side.SELL, 101, false, 8);
+        var S1 = new Order(1, 10, 1, Side.SELL, 100, false, 10);
+        var S2 = new Order(2, 20, 2, Side.SELL, 101, false, 8);
 
-        var B1 = new Order(3, 30, Side.BUY, 100, false, 4);
-        var B2 = new Order(4, 40, Side.BUY, 101, false, 9);
+        var B1 = new Order(3, 30, 3, Side.BUY, 100, false, 4);
+        var B2 = new Order(4, 40, 4, Side.BUY, 101, false, 9);
 
         var S1Trades = ob.submit(S1, 0);
         assert (S1Trades.isEmpty());
@@ -45,12 +46,12 @@ public class OrderBookTest {
     void testCorrectQueueOrder() {
         var ob = new OrderBook();
 
-        var S1 = new Order(1, 10, Side.SELL, 100, false, 10);
-        var S2 = new Order(2, 20, Side.SELL, 100, false, 10);
+        var S1 = new Order(1, 10, 1, Side.SELL, 100, false, 10);
+        var S2 = new Order(2, 20, 2, Side.SELL, 100, false, 10);
         ob.submit(S1, 0);
         ob.submit(S2, 0);
 
-        var b1 = new Order(3, 30, Side.BUY, 100, false, 12);
+        var b1 = new Order(3, 30, 3, Side.BUY, 100, false, 12);
         var result = ob.submit(b1, 0);
 
         var expectedb2 = List.of(
@@ -63,12 +64,12 @@ public class OrderBookTest {
     void testMarketOrder() {
         var ob = new OrderBook();
 
-        var S1 = new Order(1, 10, Side.SELL, 100, false, 10);
-        var S2 = new Order(2, 20, Side.SELL, 100, false, 10);
+        var S1 = new Order(1, 10, 1, Side.SELL, 100, false, 10);
+        var S2 = new Order(2, 20, 2, Side.SELL, 100, false, 10);
         ob.submit(S1, 0);
         ob.submit(S2, 0);
 
-        var b1 = new Order(3, 30, Side.BUY, 1, true, 12);
+        var b1 = new Order(3, 30, 3, Side.BUY, 1, true, 12);
         var result = ob.submit(b1, 0);
         var expectedb2 = List.of(
                 new TradeEvent(1, 0, new Trade(1, 10, 3, 30, 100, 10)),
@@ -80,23 +81,23 @@ public class OrderBookTest {
     @Test
     void marketBuyRemainderDoesNotRest() {
         var ob = new OrderBook();
-        ob.submit(new Order(1, 10, Side.SELL, 100, false, 5), 0);
+        ob.submit(new Order(1, 10, 1, Side.SELL, 100, false, 5), 0);
 
-        var trades = ob.submit(new Order(2, 30, Side.BUY, 0, true, 8), 0);
+        var trades = ob.submit(new Order(2, 30, 2, Side.BUY, 0, true, 8), 0);
         assertEquals(List.of(new TradeEvent(1, 0, new Trade(1, 10, 2, 30, 100, 5))), trades);
 
-        assertTrue(ob.submit(new Order(3, 40, Side.SELL, 1, false, 1), 0).isEmpty());
+        assertTrue(ob.submit(new Order(3, 40, 3, Side.SELL, 1, false, 1), 0).isEmpty());
     }
 
     @Test
     void marketSellRemainderDoesNotRest() {
         var ob = new OrderBook();
-        ob.submit(new Order(1, 10, Side.BUY, 100, false, 5), 0);
+        ob.submit(new Order(1, 10, 1, Side.BUY, 100, false, 5), 0);
 
-        var trades = ob.submit(new Order(2, 30, Side.SELL, 0, true, 8), 0);
+        var trades = ob.submit(new Order(2, 30, 2, Side.SELL, 0, true, 8), 0);
         assertEquals(List.of(new TradeEvent(1, 0, new Trade(1, 10, 2, 30, 100, 5))), trades);
 
-        assertTrue(ob.submit(new Order(3, 40, Side.BUY, Long.MAX_VALUE, false, 1), 0)
+        assertTrue(ob.submit(new Order(3, 40, 3, Side.BUY, Long.MAX_VALUE, false, 1), 0)
                 .isEmpty());
     }
 
@@ -105,8 +106,8 @@ public class OrderBookTest {
         var ob = new OrderBook();
 
         // maker: user 10 sells, taker: user 30 buys
-        var maker = new Order(1, 10, Side.SELL, 100, false, 5);
-        var taker = new Order(2, 30, Side.BUY, 100, false, 5);
+        var maker = new Order(1, 10, 1, Side.SELL, 100, false, 5);
+        var taker = new Order(2, 30, 2, Side.BUY, 100, false, 5);
 
         ob.submit(maker, 0);
         var events = ob.submit(taker, 0);
@@ -129,8 +130,8 @@ public class OrderBookTest {
         var ob = new OrderBook();
 
         // same user (42) on both sides — engine doesn't block it, just records both
-        var ask = new Order(1, 42, Side.SELL, 100, false, 3);
-        var bid = new Order(2, 42, Side.BUY, 100, false, 3);
+        var ask = new Order(1, 42, 1, Side.SELL, 100, false, 3);
+        var bid = new Order(2, 42, 2, Side.BUY, 100, false, 3);
 
         ob.submit(ask, 0);
         var trades = ob.submit(bid, 0);
@@ -141,59 +142,99 @@ public class OrderBookTest {
     @Test
     void cancelRemovesRestingSell() {
         var ob = new OrderBook();
-        ob.submit(new Order(1, 10, Side.SELL, 100, false, 10), 0);
+        ob.submit(new Order(1, 10, 1, Side.SELL, 100, false, 10), 0);
 
-        assertEquals(
-                new CancelEvent(1, 0, 10, 1, CancelStatus.CANCELED),
-                ob.cancel(1, 10, 0).event());
+        assertEquals(new CancelEvent(1, 0, 10, 1), ob.cancel(10, 1, 0).event());
 
-        assertTrue(ob.submit(new Order(2, 30, Side.BUY, 100, false, 10), 0).isEmpty());
+        assertTrue(ob.submit(new Order(2, 30, 2, Side.BUY, 100, false, 10), 0).isEmpty());
     }
 
     @Test
     void cancelRemovesRestingBid() {
         var ob = new OrderBook();
-        ob.submit(new Order(1, 10, Side.BUY, 100, false, 10), 0);
+        ob.submit(new Order(1, 10, 1, Side.BUY, 100, false, 10), 0);
 
-        assertEquals(
-                new CancelEvent(1, 0, 10, 1, CancelStatus.CANCELED),
-                ob.cancel(1, 10, 0).event());
+        assertEquals(new CancelEvent(1, 0, 10, 1), ob.cancel(10, 1, 0).event());
 
-        assertTrue(ob.submit(new Order(2, 30, Side.SELL, 100, false, 10), 0).isEmpty());
+        assertTrue(ob.submit(new Order(2, 30, 2, Side.SELL, 100, false, 10), 0).isEmpty());
     }
 
     @Test
-    void cancelUnknownOrderIsRejected() {
+    void cancelKeepsOtherOrdersOnTheSameLevel() {
         var ob = new OrderBook();
+        ob.submit(new Order(1, 10, 1, Side.SELL, 100, false, 10), 0);
+        ob.submit(new Order(2, 20, 7, Side.SELL, 100, false, 3), 0);
 
-        assertEquals(
-                new CancelEvent(1, 0, 10, 999, CancelStatus.REJECTED),
-                ob.cancel(999, 10, 0).event());
+        ob.cancel(10, 1, 0);
+
+        var trades = ob.submit(new Order(3, 30, 3, Side.BUY, 100, false, 10), 0);
+        assertEquals(List.of(new TradeEvent(2, 0, new Trade(2, 20, 3, 30, 100, 3))), trades);
     }
 
     @Test
-    void cancelByNonOwnerIsRejectedAndOrderStays() {
+    void cancelOfUnknownClientOrderIdReturnsNothing() {
         var ob = new OrderBook();
-        ob.submit(new Order(1, 10, Side.SELL, 100, false, 10), 0);
 
-        assertEquals(
-                new CancelEvent(1, 0, 99, 1, CancelStatus.REJECTED),
-                ob.cancel(1, 99, 0).event());
+        assertNull(ob.cancel(10, 999, 0));
+    }
 
-        var trades = ob.submit(new Order(2, 30, Side.BUY, 100, false, 10), 0);
-        assertEquals(List.of(new TradeEvent(2, 0, new Trade(1, 10, 2, 30, 100, 10))), trades);
+    @Test
+    void cancelByNonOwnerFindsNothingAndOrderStays() {
+        var ob = new OrderBook();
+        ob.submit(new Order(1, 10, 1, Side.SELL, 100, false, 10), 0);
+
+        assertNull(ob.cancel(99, 1, 0));
+
+        var trades = ob.submit(new Order(2, 30, 2, Side.BUY, 100, false, 10), 0);
+        assertEquals(List.of(new TradeEvent(1, 0, new Trade(1, 10, 2, 30, 100, 10))), trades);
     }
 
     @Test
     void cancelRemovesRemainderAfterPartialFill() {
         var ob = new OrderBook();
-        ob.submit(new Order(1, 10, Side.SELL, 100, false, 10), 0);
-        ob.submit(new Order(2, 30, Side.BUY, 100, false, 4), 0);
+        ob.submit(new Order(1, 10, 1, Side.SELL, 100, false, 10), 0);
+        ob.submit(new Order(2, 30, 2, Side.BUY, 100, false, 4), 0);
 
-        assertEquals(
-                new CancelEvent(2, 0, 10, 1, CancelStatus.CANCELED),
-                ob.cancel(1, 10, 0).event());
+        var result = ob.cancel(10, 1, 0);
+        assertEquals(new CancelEvent(2, 0, 10, 1), result.event());
+        assertEquals(6, result.cancelled().quantity());
 
-        assertTrue(ob.submit(new Order(3, 40, Side.BUY, 100, false, 6), 0).isEmpty());
+        assertTrue(ob.submit(new Order(3, 40, 3, Side.BUY, 100, false, 6), 0).isEmpty());
+    }
+
+    @Test
+    void restingOrderIsOpenUntilFullyFilled() {
+        var ob = new OrderBook();
+        ob.submit(new Order(1, 10, 5, Side.SELL, 100, false, 10), 0);
+        assertTrue(ob.isOpen(10, 5));
+        assertFalse(ob.isOpen(11, 5));
+
+        ob.submit(new Order(2, 30, 6, Side.BUY, 100, false, 4), 0);
+        assertTrue(ob.isOpen(10, 5));
+
+        ob.submit(new Order(3, 30, 7, Side.BUY, 100, false, 6), 0);
+        assertFalse(ob.isOpen(10, 5));
+    }
+
+    @Test
+    void cancelledOrderIsNoLongerOpen() {
+        var ob = new OrderBook();
+        ob.submit(new Order(1, 10, 5, Side.BUY, 100, false, 10), 0);
+
+        ob.cancel(10, 5, 0);
+
+        assertFalse(ob.isOpen(10, 5));
+    }
+
+    @Test
+    void ordersThatNeverRestAreNeverOpen() {
+        var ob = new OrderBook();
+        ob.submit(new Order(1, 10, 1, Side.SELL, 100, false, 10), 0);
+
+        ob.submit(new Order(2, 30, 2, Side.BUY, 100, false, 4), 0);
+        ob.submit(new Order(3, 30, 3, Side.BUY, 0, true, 20), 0);
+
+        assertFalse(ob.isOpen(30, 2));
+        assertFalse(ob.isOpen(30, 3));
     }
 }

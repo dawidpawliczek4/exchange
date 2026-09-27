@@ -9,14 +9,15 @@ public final class WalCodec {
 
     private WalCodec() {}
 
-    // cancel  (tag 0, 33B): [1B tag][8B sourceOffset][8B timestamp][8B orderId][8B userId]
-    // place   (tag 1, 51B): [1B tag][8B sourceOffset][8B timestamp][8B id][8B userId][1B side][8B price][1B market][8B quantity]
+    // cancel  (tag 0, 33B): [1B tag][8B sourceOffset][8B timestamp][8B clientOrderId][8B userId]
+    // place   (tag 1, 59B): [1B tag][8B sourceOffset][8B timestamp][8B id][8B userId][8B clientOrderId][1B side][8B
+    // price][1B market][8B quantity]
     // deposit (tag 2, 34B): [1B tag][8B sourceOffset][8B timestamp][8B userId][1B asset][8B quantity]
     private static final byte TAG_CANCEL = 0;
     private static final byte TAG_PLACE = 1;
     private static final byte TAG_DEPOSIT = 2;
     private static final int CANCEL_SIZE = 1 + 8 + 8 + 8 + 8;
-    private static final int PLACE_SIZE = 1 + 8 + 8 + 8 + 8 + 1 + 8 + 1 + 8;
+    private static final int PLACE_SIZE = 1 + 8 + 8 + 8 + 8 + 8 + 1 + 8 + 1 + 8;
     private static final int DEPOSIT_SIZE = 1 + 8 + 8 + 8 + 1 + 8;
 
     public static byte[] encode(Order o, long sourceOffset, long timestamp) {
@@ -26,6 +27,7 @@ public final class WalCodec {
         b.putLong(timestamp);
         b.putLong(o.id());
         b.putLong(o.userId());
+        b.putLong(o.clientOrderId());
         b.put((byte) (o.side() == Side.SELL ? 0 : 1));
         b.putLong(o.price());
         b.put((byte) (o.isMarket() ? 1 : 0));
@@ -44,12 +46,12 @@ public final class WalCodec {
         return b.array();
     }
 
-    public static byte[] encodeCancel(long orderId, long userId, long sourceOffset, long timestamp) {
+    public static byte[] encodeCancel(long clientOrderId, long userId, long sourceOffset, long timestamp) {
         ByteBuffer b = ByteBuffer.allocate(CANCEL_SIZE);
         b.put(TAG_CANCEL);
         b.putLong(sourceOffset);
         b.putLong(timestamp);
-        b.putLong(orderId);
+        b.putLong(clientOrderId);
         b.putLong(userId);
         return b.array();
     }
@@ -66,16 +68,18 @@ public final class WalCodec {
             case TAG_PLACE -> {
                 long id = b.getLong();
                 long userId = b.getLong();
+                long clientOrderId = b.getLong();
                 Side side = b.get() == 0 ? Side.SELL : Side.BUY;
                 long price = b.getLong();
                 boolean market = b.get() == 1;
                 long quantity = b.getLong();
-                yield new PlaceRecord(new Order(id, userId, side, price, market, quantity), sourceOffset, timestamp);
+                yield new PlaceRecord(
+                        new Order(id, userId, clientOrderId, side, price, market, quantity), sourceOffset, timestamp);
             }
             case TAG_CANCEL -> {
-                long orderId = b.getLong();
+                long clientOrderId = b.getLong();
                 long userId = b.getLong();
-                yield new CancelRecord(orderId, userId, sourceOffset, timestamp);
+                yield new CancelRecord(clientOrderId, userId, sourceOffset, timestamp);
             }
             case TAG_DEPOSIT -> {
                 long userId = b.getLong();

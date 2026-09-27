@@ -1,6 +1,7 @@
 package com.dawidpawliczek.engine.application;
 
 import com.dawidpawliczek.contracts.Asset;
+import com.dawidpawliczek.contracts.RejectReason;
 import com.dawidpawliczek.contracts.Side;
 import com.dawidpawliczek.contracts.Trade;
 import com.dawidpawliczek.contracts.command.CancelOrderCommand;
@@ -143,12 +144,19 @@ public final class OrderService {
             long timestamp = clock.getAsLong();
             switch (job.cmd()) {
                 case CancelOrderCommand c -> {
-                    commandLog.append(WalCodec.encodeCancel(c.id(), c.userId(), job.sourceOffset(), timestamp));
+                    commandLog.append(
+                            WalCodec.encodeCancel(c.clientOrderId(), c.userId(), job.sourceOffset(), timestamp));
                     staged.add(new Staged(job, null, timestamp));
                 }
                 case PlaceOrderCommand c -> {
                     Order order = new Order(
-                            counter.getAndIncrement(), c.userId(), c.side(), c.price(), c.market(), c.quantity());
+                            counter.getAndIncrement(),
+                            c.userId(),
+                            c.clientOrderId(),
+                            c.side(),
+                            c.price(),
+                            c.market(),
+                            c.quantity());
                     commandLog.append(WalCodec.encode(order, job.sourceOffset(), timestamp));
                     staged.add(new Staged(job, order, timestamp));
                 }
@@ -167,7 +175,7 @@ public final class OrderService {
         for (Staged s : staged) {
             Applied applied =
                     switch (s.job().cmd()) {
-                        case CancelOrderCommand c -> applyCancel(c.id(), c.userId(), s.timestamp());
+                        case CancelOrderCommand c -> applyCancel(c.clientOrderId(), c.userId(), s.timestamp());
                         case PlaceOrderCommand _ -> applyPlace(s.order(), s.timestamp());
                         case DepositCommand c -> applyDeposit(c.userId(), c.asset(), c.quantity(), s.timestamp());
                     };
@@ -179,6 +187,9 @@ public final class OrderService {
     }
 
     private Applied applyPlace(Order order, long timestamp) {
+        if (orderBook.isOpen(order.userId(), order.clientOrderId())) {
+            return rejected(order, RejectReason.DUPLICATE_CLIENT_ORDER_ID, timestamp);
+        }
         boolean reserved;
         if (order.quantity() <= 0 || (!order.isMarket() && order.price() <= 0)) {
             reserved = false;
@@ -191,8 +202,9 @@ public final class OrderService {
             reserved = ledger.reserveAsset(order.userId(), order.quantity());
         }
         if (!reserved) {
-            return new Applied(List.of(), List.of(ledger.orderRejected(order.userId(), timestamp)));
+            return rejected(order, RejectReason.NSF, timestamp);
         }
+        AccountEvent accepted = ledger.orderAccepted(order.userId(), order.clientOrderId(), order.id(), timestamp);
 
         List<MarketEvent> events = orderBook.submit(order, timestamp);
         for (MarketEvent event : events) {
@@ -208,18 +220,24 @@ public final class OrderService {
         if (order.isMarket() && order.side() == Side.SELL && order.quantity() > 0) {
             ledger.releaseAsset(order.userId(), order.quantity());
         }
-        return new Applied(events, List.of());
+        return new Applied(events, List.of(accepted));
     }
 
-    private Applied applyCancel(long orderId, long userId, long timestamp) {
-        var result = orderBook.cancel(orderId, userId, timestamp);
+    private Applied rejected(Order order, RejectReason reason, long timestamp) {
+        return new Applied(
+                List.of(), List.of(ledger.orderRejected(order.userId(), order.clientOrderId(), reason, timestamp)));
+    }
+
+    private Applied applyCancel(long clientOrderId, long userId, long timestamp) {
+        var result = orderBook.cancel(userId, clientOrderId, timestamp);
+        if (result == null) {
+            return new Applied(List.of(), List.of(ledger.cancelRejected(userId, clientOrderId, timestamp)));
+        }
         Order cancelled = result.cancelled();
-        if (cancelled != null) {
-            if (cancelled.side() == Side.BUY) {
-                ledger.releaseCash(cancelled.userId(), cancelled.price() * cancelled.quantity());
-            } else {
-                ledger.releaseAsset(cancelled.userId(), cancelled.quantity());
-            }
+        if (cancelled.side() == Side.BUY) {
+            ledger.releaseCash(cancelled.userId(), cancelled.price() * cancelled.quantity());
+        } else {
+            ledger.releaseAsset(cancelled.userId(), cancelled.quantity());
         }
         return new Applied(List.of(result.event()), List.of());
     }
@@ -249,7 +267,7 @@ public final class OrderService {
                             counter.set(r.order().id() + 1);
                             yield applyPlace(r.order(), r.timestamp());
                         }
-                        case CancelRecord r -> applyCancel(r.orderId(), r.userId(), r.timestamp());
+                        case CancelRecord r -> applyCancel(r.clientOrderId(), r.userId(), r.timestamp());
                         case DepositRecord r -> applyDeposit(r.userId(), r.asset(), r.quantity(), r.timestamp());
                     };
             sourceWatermark = Math.max(sourceWatermark, record.sourceOffset());

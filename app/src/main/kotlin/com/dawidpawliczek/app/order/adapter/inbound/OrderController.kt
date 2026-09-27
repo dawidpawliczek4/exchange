@@ -1,7 +1,9 @@
 package com.dawidpawliczek.app.order.adapter.inbound
 
 import com.dawidpawliczek.app.order.adapter.inbound.dto.OrderRequest
+import com.dawidpawliczek.app.order.adapter.inbound.dto.PlaceOrderResponse
 import com.dawidpawliczek.app.order.application.port.inbound.OrderUseCase
+import com.dawidpawliczek.app.order.application.service.ClientOrderIds
 import com.dawidpawliczek.contracts.command.CancelOrderCommand
 import com.dawidpawliczek.contracts.command.PlaceOrderCommand
 import org.springframework.http.HttpStatus
@@ -18,31 +20,37 @@ import org.springframework.web.bind.annotation.RestController
 @RequestMapping("/order")
 class OrderController(
     private val orderService: OrderUseCase,
+    private val clientOrderIds: ClientOrderIds,
 ) {
     @PostMapping
     @ResponseStatus(HttpStatus.ACCEPTED)
     fun postOrder(
         @AuthenticationPrincipal userId: Long,
         @RequestBody orderRequest: OrderRequest,
-    ) = orderService.placeOrder(
-        PlaceOrderCommand(
-            userId,
-            orderRequest.side,
-            orderRequest.price,
-            orderRequest.market,
-            orderRequest.quantity,
-        ),
-    )
+    ): PlaceOrderResponse {
+        val clientOrderId = orderRequest.clientOrderId ?: clientOrderIds.next()
+        orderService.placeOrder(
+            PlaceOrderCommand(
+                userId,
+                clientOrderId,
+                orderRequest.side,
+                orderRequest.price,
+                orderRequest.market,
+                orderRequest.quantity,
+            ),
+        )
+        return PlaceOrderResponse(clientOrderId)
+    }
 
-    @DeleteMapping("/{id}")
+    @DeleteMapping("/{clientOrderId}")
     @ResponseStatus(HttpStatus.ACCEPTED)
     fun cancelOrder(
         @AuthenticationPrincipal userId: Long,
-        @PathVariable id: Long,
+        @PathVariable clientOrderId: Long,
     ) = orderService.cancelOrder(
         CancelOrderCommand(
             userId,
-            id,
+            clientOrderId,
         ),
     )
 }

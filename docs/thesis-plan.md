@@ -78,7 +78,8 @@ unchanged: the tape-store minimal viable defined up front + gates + cut order (�
   WAL records, injectable clock).
 - **User loop open:** the gateway produces no `DepositCommand` (L8 open),
   `account.events` has no consumer, the frontend is a candlestick chart (Vue +
-  lightweight-charts) with no book/order form/balances/orders, `OrderAccepted` is WIP,
+  lightweight-charts) with no book/order form/balances/orders, `OrderAccepted` is done
+  (with `clientOrderId`, ADR-0008) but has no consumer yet,
   the public feed carries only trades + cancels (no "order rested" event). `just demo`
   and the README quick-start are therefore broken (unfunded orders → silent NSF).
 - Crowd: ZI (random), seeded, on virtual threads, deposits via a raw producer.
@@ -302,8 +303,9 @@ context.
 ## 13. First steps (this week)
 
 1. **Email/meeting with the advisor: scope delta + new title** — before registration.
-2. Contract R17: `OrderAccepted`, `BalanceChanged`, `OrderResting` (seq from the right
-   counters, codec layouts, tests, golden bytes) → layout freeze.
+2. Contract R17: ~~`OrderAccepted`~~ (done, with `clientOrderId` — ADR-0008),
+   `BalanceChanged`, `OrderResting` (seq from the right counters, codec layouts, tests,
+   golden bytes) → layout freeze.
 3. `rust-core/` off `main` (R20).
 4. Tape-store design doc draft (2 pages); DST scenario list.
 5. Steer C++ course exercises and 15-445 projects "towards" the tape-store where

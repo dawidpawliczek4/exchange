@@ -15,15 +15,16 @@ class WalCodecTest {
 
     @Test
     void orderRoundTrip() {
-        var order = new Order(99, 42, Side.BUY, 100, false, 5);
+        var order = new Order(99, 42, 1001, Side.BUY, 100, false, 5);
         var encoded = WalCodec.encode(order, 7_000_000_123L, TS);
-        assertEquals(51, encoded.length);
+        assertEquals(59, encoded.length);
 
         var decoded = assertInstanceOf(PlaceRecord.class, WalCodec.decode(encoded));
         assertEquals(7_000_000_123L, decoded.sourceOffset());
         assertEquals(TS, decoded.timestamp());
         assertEquals(order.id(), decoded.order().id());
         assertEquals(order.userId(), decoded.order().userId());
+        assertEquals(order.clientOrderId(), decoded.order().clientOrderId());
         assertEquals(order.side(), decoded.order().side());
         assertEquals(order.price(), decoded.order().price());
         assertEquals(order.isMarket(), decoded.order().isMarket());
@@ -36,7 +37,7 @@ class WalCodecTest {
         assertEquals(33, encoded.length);
 
         var decoded = assertInstanceOf(CancelRecord.class, WalCodec.decode(encoded));
-        assertEquals(99, decoded.orderId());
+        assertEquals(99, decoded.clientOrderId());
         assertEquals(1, decoded.userId());
         assertEquals(7_000_000_123L, decoded.sourceOffset());
         assertEquals(TS, decoded.timestamp());

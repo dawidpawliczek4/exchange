@@ -4,10 +4,13 @@ import com.dawidpawliczek.app.TestcontainersConfiguration
 import com.dawidpawliczek.app.auth.JwtService
 import com.dawidpawliczek.app.auth.user.User
 import com.dawidpawliczek.app.order.adapter.inbound.dto.OrderRequest
+import com.dawidpawliczek.app.order.adapter.inbound.dto.PlaceOrderResponse
 import com.dawidpawliczek.app.order.application.port.outbound.OrderCommandPublisher
+import com.dawidpawliczek.app.order.application.service.ClientOrderIds
 import com.dawidpawliczek.contracts.Side
 import com.dawidpawliczek.contracts.command.CancelOrderCommand
 import com.dawidpawliczek.contracts.command.PlaceOrderCommand
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.verifyNoInteractions
@@ -34,17 +37,52 @@ class OrderControllerTest {
     lateinit var publisher: OrderCommandPublisher
 
     @Test
-    fun publishesCommandForAuthenticatedUserAndAccepts() {
+    fun publishesCommandWithProvidedClientOrderIdAndEchoesIt() {
         client
             .post()
             .uri("/order")
             .header("Authorization", "Bearer ${tokenFor(42L)}")
-            .body(OrderRequest(Side.BUY, 100, false, 1))
+            .body(OrderRequest(Side.BUY, 100, false, 1, clientOrderId = 1001))
             .exchange()
             .expectStatus()
             .isAccepted()
+            .expectBody(PlaceOrderResponse::class.java)
+            .isEqualTo(PlaceOrderResponse(1001))
 
-        verify(publisher).publish(PlaceOrderCommand(42, Side.BUY, 100, false, 1))
+        verify(publisher).publish(PlaceOrderCommand(42, 1001, Side.BUY, 100, false, 1))
+    }
+
+    @Test
+    fun generatesClientOrderIdWhenAbsent() {
+        val response =
+            client
+                .post()
+                .uri("/order")
+                .header("Authorization", "Bearer ${tokenFor(42L)}")
+                .body(OrderRequest(Side.BUY, 100, false, 1))
+                .exchange()
+                .expectStatus()
+                .isAccepted()
+                .expectBody(PlaceOrderResponse::class.java)
+                .returnResult()
+                .responseBody!!
+
+        assertTrue(response.clientOrderId in 1 until ClientOrderIds.MAX_EXCLUSIVE)
+        verify(publisher).publish(PlaceOrderCommand(42, response.clientOrderId, Side.BUY, 100, false, 1))
+    }
+
+    @Test
+    fun rejectsNonPositiveClientOrderId() {
+        client
+            .post()
+            .uri("/order")
+            .header("Authorization", "Bearer ${tokenFor(42L)}")
+            .body(OrderRequest(Side.BUY, 100, false, 1, clientOrderId = 0))
+            .exchange()
+            .expectStatus()
+            .isBadRequest()
+
+        verifyNoInteractions(publisher)
     }
 
     @Test
@@ -75,7 +113,7 @@ class OrderControllerTest {
     }
 
     @Test
-    fun publishesCancelForAuthenticatedUserAndAccepts() {
+    fun publishesCancelByClientOrderIdForAuthenticatedUser() {
         client
             .delete()
             .uri("/order/7")

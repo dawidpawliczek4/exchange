@@ -6,8 +6,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.dawidpawliczek.contracts.Asset;
 import com.dawidpawliczek.contracts.RejectReason;
+import com.dawidpawliczek.contracts.event.CancelRejected;
 import com.dawidpawliczek.contracts.event.DepositAccepted;
 import com.dawidpawliczek.contracts.event.DepositRejected;
+import com.dawidpawliczek.contracts.event.OrderAccepted;
 import com.dawidpawliczek.contracts.event.OrderRejected;
 import org.junit.jupiter.api.Test;
 
@@ -128,8 +130,11 @@ class LedgerTest {
     }
 
     @Test
-    void orderRejectedCarriesLedgerSeq() {
+    void orderEventsShareTheAccountSeq() {
         ledger.deposit(42, Asset.QUOTE, 1000, 0);
-        assertEquals(new OrderRejected(2, 0, 42, RejectReason.NSF), ledger.orderRejected(42, 0));
+        assertEquals(
+                new OrderRejected(2, 0, 42, 7, RejectReason.NSF), ledger.orderRejected(42, 7, RejectReason.NSF, 0));
+        assertEquals(new OrderAccepted(3, 0, 42, 8, 1), ledger.orderAccepted(42, 8, 1, 0));
+        assertEquals(new CancelRejected(4, 0, 42, 9), ledger.cancelRejected(42, 9, 0));
     }
 }

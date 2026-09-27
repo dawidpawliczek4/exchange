@@ -11,31 +11,26 @@ public final class OrderBook {
     private final NavigableMap<Long, Deque<Order>> bids = new TreeMap<>(Comparator.reverseOrder());
     private final NavigableMap<Long, Deque<Order>> asks = new TreeMap<>();
 
+    private final Map<OpenKey, Order> open = new HashMap<>();
+
     private long seq = 0;
+
+    private record OpenKey(long userId, long clientOrderId) {}
 
     public record CancelResult(CancelEvent event, Order cancelled) {}
 
-    public synchronized CancelResult cancel(long orderId, long userId, long timestamp) {
-        Order removed = cancelIn(orderId, userId, bids);
-        if (removed == null) removed = cancelIn(orderId, userId, asks);
-        CancelStatus status = removed != null ? CancelStatus.CANCELED : CancelStatus.REJECTED;
-        return new CancelResult(new CancelEvent(++seq, timestamp, userId, orderId, status), removed);
+    public synchronized boolean isOpen(long userId, long clientOrderId) {
+        return open.containsKey(new OpenKey(userId, clientOrderId));
     }
 
-    private Order cancelIn(long orderId, long userId, NavigableMap<Long, Deque<Order>> side) {
-        for (var e : side.entrySet()) {
-            var orders = e.getValue();
-            var it = orders.iterator();
-            while (it.hasNext()) {
-                var o = it.next();
-                if (o.id() == orderId && o.userId() == userId) {
-                    it.remove();
-                    if (orders.isEmpty()) side.remove(e.getKey());
-                    return o;
-                }
-            }
-        }
-        return null;
+    public synchronized CancelResult cancel(long userId, long clientOrderId, long timestamp) {
+        Order removed = open.remove(new OpenKey(userId, clientOrderId));
+        if (removed == null) return null;
+        var side = removed.side() == Side.BUY ? bids : asks;
+        var level = side.get(removed.price());
+        level.remove(removed);
+        if (level.isEmpty()) side.remove(removed.price());
+        return new CancelResult(new CancelEvent(++seq, timestamp, removed.userId(), removed.id()), removed);
     }
 
     public synchronized long calculateMarketOrderValue(long quantity) {
@@ -79,7 +74,10 @@ public final class OrderBook {
                 incoming.reduce(filled);
                 maker.reduce(filled);
 
-                if (maker.quantity() == 0) bestQueue.getValue().pollFirst();
+                if (maker.quantity() == 0) {
+                    bestQueue.getValue().pollFirst();
+                    open.remove(new OpenKey(maker.userId(), maker.clientOrderId()));
+                }
                 if (bestQueue.getValue().isEmpty()) opposite.remove(restingPrice);
             } else {
                 break;
@@ -89,6 +87,7 @@ public final class OrderBook {
         if (incoming.quantity() > 0 && !incoming.isMarket()) {
             var ourSide = (incoming.side() == Side.BUY) ? bids : asks;
             ourSide.computeIfAbsent(incoming.price(), _ -> new ArrayDeque<>()).add(incoming);
+            open.put(new OpenKey(incoming.userId(), incoming.clientOrderId()), incoming);
         }
 
         return events;

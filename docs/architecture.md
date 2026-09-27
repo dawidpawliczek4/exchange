@@ -43,7 +43,7 @@ services depend on `:engine`/`:contracts`; nothing depends on the services.
 
 All Kafka topics carry raw `byte[]` values keyed by `String`; there is no JSON/Avro on
 the wire (a protobuf migration is planned but not done). Root package holds the shared
-types (`Side`, `Trade`, `CancelStatus`, `Asset` (`QUOTE` = cash / `BASE` = the traded
+types (`Side`, `Trade`, `Asset` (`QUOTE` = cash / `BASE` = the traded
 token, 1 byte on the wire), `RejectReason`, `Topics` with `orders.commands` /
 `orders.trades` / `account.events`); the codecs live in per-direction subpackages:
 
@@ -51,11 +51,15 @@ token, 1 byte on the wire), `RejectReason`, `Topics` with `orders.commands` /
 `CancelOrderCommand`, `DepositCommand`) + `CommandCodec` for the `orders.commands` topic.
 Fixed-width, first byte is the type tag:
 
-| Command | Type | Size | Layout                                                       |
-|---------|------|------|--------------------------------------------------------------|
-| place   | 0    | 27B  | `[1B type][8B userId][1B side][8B price][1B market][8B qty]` |
-| cancel  | 1    | 17B  | `[1B type][8B userId][8B id]`                                |
-| deposit | 2    | 18B  | `[1B type][8B userId][1B asset][8B quantity]`                |
+| Command | Type | Size | Layout                                                                        |
+|---------|------|------|-------------------------------------------------------------------------------|
+| place   | 0    | 35B  | `[1B type][8B userId][8B clientOrderId][1B side][8B price][1B market][8B qty]` |
+| cancel  | 1    | 17B  | `[1B type][8B userId][8B clientOrderId]`                                      |
+| deposit | 2    | 18B  | `[1B type][8B userId][1B asset][8B quantity]`                                 |
+
+`clientOrderId` is chosen by the client and addresses the order for its whole life:
+the engine rejects a place whose id is already open for that user, and cancels name the
+order by it ([ADR-0008](adr/0008-order-acknowledgements-and-client-order-id.md)).
 
 **`contracts.event`** — sealed `MarketEvent` (`TradeEvent`, `CancelEvent`; both carry
 `seq()` and `timestamp()`) + `MarketEventCodec` for the `orders.trades` topic. 17B header
@@ -64,19 +68,31 @@ Fixed-width, first byte is the type tag:
 | Event  | Type | Body                                                                       |
 |--------|------|----------------------------------------------------------------------------|
 | trade  | 0    | 48B: makerId, makerUserId, takerId, takerUserId, price, quantity (6 longs) |
-| cancel | 1    | 17B: `[8B userId][8B orderId][1B status]` (0 = CANCELED, 1 = REJECTED)     |
+| cancel | 1    | 16B: `[8B userId][8B orderId]` — successful cancels only                   |
 
 Despite its name, `orders.trades` carries the union of trade *and* cancel events — it is
 the market-event stream, not a trades-only topic.
 
-Alongside `MarketEvent` sits the sealed `AccountEvent` (`DepositAccepted`,
-`DepositRejected`, `OrderRejected`; `seq()`, `timestamp()`, `userId()`) +
-`AccountEventCodec` for the `account.events` topic — the **private** per-user stream,
-deliberately separate from the public market feed. Same 17B header, 9B body (26B total):
-deposits carry `[8B userId][1B asset]` (types 0 = accepted, 1 = rejected),
-`OrderRejected` carries `[8B userId][1B reason]` (type 2; `RejectReason.NSF` for both
-insufficient funds and unpriceable orders). Records are keyed by `userId` (per-user
-ordering via the default partitioner), where `orders.trades` uses a constant key.
+Alongside `MarketEvent` sits the sealed `AccountEvent` (`seq()`, `timestamp()`,
+`userId()`) + `AccountEventCodec` for the `account.events` topic — the **private**
+per-user stream, deliberately separate from the public market feed. Same 17B header, then
+a body whose size depends on the type:
+
+| Event            | Type | Total | Body                                         |
+|------------------|------|-------|----------------------------------------------|
+| deposit accepted | 0    | 26B   | `[8B userId][1B asset]`                      |
+| deposit rejected | 1    | 26B   | `[8B userId][1B asset]`                      |
+| order rejected   | 2    | 34B   | `[8B userId][8B clientOrderId][1B reason]`   |
+| order accepted   | 3    | 41B   | `[8B userId][8B clientOrderId][8B orderId]`  |
+| cancel rejected  | 4    | 33B   | `[8B userId][8B clientOrderId]`              |
+
+Every place ends in exactly one `OrderAccepted` (carrying the engine-assigned `orderId`)
+or `OrderRejected` (`RejectReason.NSF` for insufficient funds and unpriceable orders,
+`DUPLICATE_CLIENT_ORDER_ID` for an id that is still open). A cancel of an id that is not
+open yields a private `CancelRejected` and nothing on the public feed. Records are keyed
+by `userId` (per-user ordering via the default partitioner), where `orders.trades` uses a
+constant key; the two topics are not ordered relative to each other, so a client may see
+an order's trades before its `OrderAccepted`.
 `AccountEvent.seq` comes from the `Ledger`'s own counter — a numbering stream
 independent of the book's.
 
@@ -91,10 +107,13 @@ lockstep; codec round-trips are covered by `CommandCodecTest` / `MarketEventCode
 Price-time-priority limit order book: two `NavigableMap<Long, Deque<Order>>` (`TreeMap`,
 bids reverse-ordered). `submit(Order)` matches against the opposite side while prices
 cross, emits one `TradeEvent` per fill at the resting price, and rests any remainder
-(market orders never rest — the unfilled remainder is dropped). `cancel(orderId, userId)`
-is a linear scan over both sides and returns a `CancelResult`: the `CancelEvent`
-(`CANCELED` if the order was found and removed, `REJECTED` otherwise) plus the removed
-`Order` itself (`null` on reject) — the domain fact the ledger release is computed from.
+(market orders never rest — the unfilled remainder is dropped). Resting orders are also
+indexed by `(userId, clientOrderId)`: an order enters the index when it rests and leaves
+it on a full fill or a cancel, which is what `isOpen(userId, clientOrderId)` answers for
+the duplicate check. `cancel(userId, clientOrderId)` looks the order up there and removes
+it from its price level; it returns a `CancelResult` (the `CancelEvent` plus the removed
+`Order` — the domain fact the ledger release is computed from), or `null` when the id is
+not open.
 `calculateMarketOrderValue(qty)` walks the asks and prices the executable part of a
 market buy (overflow → `-1`, treated as unaffordable); it is a read-only query, the book
 knows nothing about the ledger.
@@ -131,12 +150,14 @@ One `matching-writer` thread drains batches and, per batch:
 3. **`sync()`** — one fsync per batch (group commit), then the source-offset watermark
    advances.
 4. **Apply + publish** — only now does each command take effect, through one shared
-   `apply` path (also used by `recover()`): a place reserves funds first (BUY: `price ×
+   `apply` path (also used by `recover()`): a place whose `clientOrderId` is already open
+   is rejected (`DUPLICATE_CLIENT_ORDER_ID`); otherwise it reserves funds (BUY: `price ×
    qty` cash, market BUY priced from the book; SELL: `qty` of the token) — on failure
    the engine emits a private `OrderRejected` and the book is never touched; on success
-   the order hits the book, each fill settles both legs (plus a price-improvement
-   release for a taker-buyer's limit), a market order's unfilled remainder is released;
-   a cancel releases the remainder's reservation; a deposit credits the ledger. Market
+   it emits `OrderAccepted`, the order hits the book, each fill settles both legs (plus
+   a price-improvement release for a taker-buyer's limit), a market order's unfilled
+   remainder is released; a cancel releases the remainder's reservation (or emits
+   `CancelRejected` when the id is not open); a deposit credits the ledger. Market
    events → `MarketFeedSink`, account events → `AccountFeedSink`, then each caller's
    future completes.
 
@@ -159,11 +180,11 @@ ones.
 `WalRecord` is a sealed tagged union (`PlaceRecord`, `CancelRecord`, `DepositRecord`)
 encoded by `WalCodec`; the leading byte is the record kind:
 
-| Record  | Tag | Size | Layout                                                                                            |
-|---------|-----|------|---------------------------------------------------------------------------------------------------|
-| cancel  | 0   | 33B  | `[1B tag][8B sourceOffset][8B timestamp][8B orderId][8B userId]`                                  |
-| place   | 1   | 51B  | `[1B tag][8B sourceOffset][8B timestamp][8B id][8B userId][1B side][8B price][1B market][8B qty]` |
-| deposit | 2   | 34B  | `[1B tag][8B sourceOffset][8B timestamp][8B userId][1B asset][8B quantity]`                       |
+| Record  | Tag | Size | Layout                                                                                                              |
+|---------|-----|------|---------------------------------------------------------------------------------------------------------------------|
+| cancel  | 0   | 33B  | `[1B tag][8B sourceOffset][8B timestamp][8B clientOrderId][8B userId]`                                              |
+| place   | 1   | 59B  | `[1B tag][8B sourceOffset][8B timestamp][8B id][8B userId][8B clientOrderId][1B side][8B price][1B market][8B qty]` |
+| deposit | 2   | 34B  | `[1B tag][8B sourceOffset][8B timestamp][8B userId][1B asset][8B quantity]`                                         |
 
 The timestamp field was added in place (same tags, 8 bytes longer), so journals written
 before it are not readable — there is no production data to migrate, wipe the volume.
@@ -241,11 +262,13 @@ Package root is `com.dawidpawliczek.app`; source directories under
 `src/main/kotlin/com/dawidpawliczek/app/` mirror it (as do the tests).
 
 - **Orders** (`order/`, hexagonal: `adapter/inbound|outbound`, `application/port|service`):
-  `OrderController` (`POST /order`, `DELETE /order/{id}`) validates and hands to
+  `OrderController` (`POST /order`, `DELETE /order/{clientOrderId}`) validates and hands to
   `PlaceOrderService`, which publishes via `KafkaOrderCommandPublisher`
   (`CommandCodec.encode` → `orders.commands`). `POST /order` returns 202 *before* the
   command is durable — an "acknowledged after durable" path is planned (thesis decision
-  D10).
+  D10). The request's `clientOrderId` is optional; when absent `ClientOrderIds` draws a
+  random one below 2^53 (so it survives a JavaScript `number`), and the 202 body echoes
+  it as `{clientOrderId}` so the caller can match `account.events` and cancel.
 - **Auth** (`auth/`): stateless JWT (Spring Security, HS256, `subject = userId`).
   `POST /auth/credentials/register|login` and `/auth/session/refresh|logout` are public
   and return access+refresh tokens; order endpoints require `Authorization: Bearer` and
@@ -408,12 +431,12 @@ the same seed reproduces the same per-bot decision sequence regardless of schedu
 (The resulting market is still not bit-reproducible — inter-arrival timing on real
 threads is not.)
 
-Known gap before a market maker: bots never learn the ids of their resting orders.
-`PlaceOrderCommand` carries no id, the engine assigns one, and only `Trade`
-(maker/taker ids) and `CancelEvent` expose it — an order that never trades has an id its
-owner cannot know, so it cannot be cancelled. The intended fix is an
-`OrderAccepted(userId, orderId)` variant on `account.events`, which the crowd would be
-the first consumer of (it also needs `OrderRejected` there).
+Each bot numbers its orders with its own `clientOrderId` counter starting at 1, which is
+all it needs to cancel them (`CancelOrderCommand` addresses orders by `clientOrderId`,
+[ADR-0008](adr/0008-order-acknowledgements-and-client-order-id.md)). Missing before a
+market maker: the crowd does not consume `account.events` yet, so it doesn't know which
+of its orders are still open (`OrderAccepted`/`OrderRejected`, trades) and never
+cancels.
 
 ## Durability and recovery
 

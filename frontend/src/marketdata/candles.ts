@@ -31,7 +31,6 @@ export interface CancelFrame {
   timestamp: number
   userId: number
   orderId: number
-  status: string
 }
 
 export type MarketFrame = TradeFrame | CancelFrame

@@ -41,7 +41,8 @@ public class OrderBookBenchmark {
     @OperationsPerInvocation(BATCH)
     public void matchBatch(Blackhole bh) {
         for (PlaceOrderCommand c : workload) {
-            Order order = new Order(idSeq++, c.userId(), c.side(), c.price(), c.market(), c.quantity());
+            Order order =
+                    new Order(idSeq++, c.userId(), c.clientOrderId(), c.side(), c.price(), c.market(), c.quantity());
             bh.consume(book.submit(order, 0));
         }
     }

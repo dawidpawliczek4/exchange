@@ -7,4 +7,5 @@ data class OrderRequest(
     val price: Long,
     val market: Boolean,
     val quantity: Long,
+    val clientOrderId: Long? = null,
 )
