@@ -19,11 +19,11 @@ public final class OrderBook {
 
     public record CancelResult(CancelEvent event, Order cancelled) {}
 
-    public synchronized boolean isOpen(long userId, long clientOrderId) {
+    public boolean isOpen(long userId, long clientOrderId) {
         return open.containsKey(new OpenKey(userId, clientOrderId));
     }
 
-    public synchronized CancelResult cancel(long userId, long clientOrderId, long timestamp) {
+    public CancelResult cancel(long userId, long clientOrderId, long timestamp) {
         Order removed = open.remove(new OpenKey(userId, clientOrderId));
         if (removed == null) return null;
         var side = removed.side() == Side.BUY ? bids : asks;
@@ -33,7 +33,7 @@ public final class OrderBook {
         return new CancelResult(new CancelEvent(++seq, timestamp, removed.userId(), removed.id()), removed);
     }
 
-    public synchronized long calculateMarketOrderValue(long quantity) {
+    public long calculateMarketOrderValue(long quantity) {
         long cost = 0;
         long remaining = quantity;
         for (var level : asks.entrySet()) {
@@ -52,7 +52,7 @@ public final class OrderBook {
         return cost;
     }
 
-    public synchronized List<MarketEvent> submit(Order incoming, long timestamp) {
+    public List<MarketEvent> submit(Order incoming, long timestamp) {
 
         List<MarketEvent> events = new ArrayList<>();
 
