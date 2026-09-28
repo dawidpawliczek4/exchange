@@ -20,14 +20,12 @@ Testcontainers layers need a running Docker daemon. CI runs the same suite via
 ### Pure unit — contracts, the book, the ledger
 
 Codec tests assert **round-trips** (`decode(encode(x)) == x`) plus a fail-loud case for
-an unknown type/kind byte. The book and the ledger have no clock — the timestamp is an
-argument of `submit`/`cancel`/`deposit` — so `OrderBookTest` passes `0` everywhere and
-asserts **whole event lists by equality** —
-`assertEquals(List.of(new TradeEvent(...)), ob.submit(order, 0))` — rather than picking
-fields out. With timestamp 0, `seq` starting at 1, and explicit order ids, the expected
-list is exact. `LedgerTest` follows the same conventions (timestamp 0, exact event
-equality) and covers the deposit boundaries (zero, negative, and
-balance overflow all yield `DepositRejected` with the balance untouched) plus the
+an unknown type/kind byte. The book and the ledger have no clock and no `seq` — they
+return facts and booleans — so `OrderBookTest` asserts **whole fact lists by
+equality** — `assertEquals(List.of(new Matched(...)), ob.submit(order))` — rather than
+picking fields out. With explicit order ids the expected list is exact. `LedgerTest`
+covers the deposit boundaries (zero, negative, and balance overflow all return `false`
+with the balance untouched) plus the
 reserve/release/settle mechanics in isolation: reserve failures leave state unchanged,
 settle credits only the receiving legs, a self-trade nets to the starting point.
 
@@ -35,10 +33,13 @@ settle credits only the receiving legs, a self-trade nets to the starting point.
 
 `OrderServiceTest` runs the real single-writer thread against test doubles:
 `RecordingCommandLog` (in-memory `CommandLog` that records appends, supports `size()`
-and `copy()`) and recording sinks (`RecordingMarketFeedSink` / `RecordingAccountFeedSink`
-with a `drain()` that returns-and-clears). The futures are `CompletableFuture<Void>` —
-pure completion barriers — so all event assertions read the sinks, i.e. the same channel
-production uses. No mocking framework in the engine.
+and `copy()`) and a `RecordingOutput` (`EngineOutput` that keeps every
+`emit(timestamp, facts)` call; `drain()` returns-and-clears the facts, `drainEmitted()`
+the per-command envelopes with their timestamps). The futures are
+`CompletableFuture<Void>` — pure completion barriers — so all assertions read the facts,
+i.e. the same channel production uses. `seq`, watermarks and the fact → event mapping
+are not the engine's concern ([ADR-0009](adr/0009-engine-emits-facts-wire-is-a-projection.md));
+`FeedTranslatorTest` in `:matching-service` covers them as a plain unit test. No mocking framework in the engine.
 
 The `Batched` nested class bypasses the queue and calls `processBatch` directly with
 hand-built `Job`s, covering the mixed multi-command batches (place+cancel+deposit in one
@@ -49,16 +50,15 @@ watermark, id counter) is never inspected directly. Instead the test submits a *
 order* that would cross with the state under question and asserts on the resulting
 trades — e.g. "after cancel, a crossing buy trades nothing" proves the cancel removed
 the resting order. The ledger analogue: deposit `Long.MAX_VALUE`, recover, then probe
-with a further deposit — `DepositRejected` (overflow) proves the balance survived.
+with a further deposit — `DepositFailed` (overflow) proves the balance survived.
 Recovery tests build state in one `OrderService`, `close()` it, open
-a second one on the same log, and probe the recovered instance. The 3-arg constructor
-means "nothing published yet" (both watermarks 0), so the recovered instance
-**republishes every replayed event** into the test sink — tests assert that list (it is
-the recovery contract of ADR-0006) or `drain()` it before probing; the 6-arg constructor
-takes a clock and the two watermarks for the partial-loss cases. Determinism is asserted
-by recovering two services from `log.copy()` and comparing replayed events and full
-probe sequences; byte-identical replay is asserted by writing with a ticking clock,
-recovering with a constant one, and comparing the event lists including timestamps.
+a second one on the same log, and probe the recovered instance. `recover()` emits
+**every replayed fact** into the test output — tests assert that list or `drain()` it
+before probing; the partial-loss cases (watermarks) belong to `FeedTranslatorTest`.
+Determinism is asserted by recovering two services from `log.copy()` and comparing
+replayed facts and full probe sequences; identical replay is asserted by writing with a
+ticking clock, recovering with a constant one, and comparing the per-command envelopes
+including timestamps.
 
 Async is handled by `submit(...).join()` — the future completes only after WAL append +
 match, so no sleeps or timeouts are needed at this layer.
@@ -201,7 +201,9 @@ would leave the store's refs (and `isAuthenticated`) stale, because vueuse only 
 ## Where does a new test go?
 
 - Byte layout / wire change → codec test in `:contracts` (round-trip + unknown-tag).
-- Matching semantics → `OrderBookTest`, timestamp 0, exact event lists.
+- Matching semantics → `OrderBookTest`, exact fact lists.
+- Fact → event mapping, per-stream `seq`, watermark cut → `FeedTranslatorTest`
+  (`:matching-service`, plain unit test).
 - Single-writer semantics (WAL ordering, watermark, recovery, ledger) →
   `OrderServiceTest` with `RecordingCommandLog` + probes.
 - A `CommandLog`/sink implementation → adapter test next to it, real I/O, `@TempDir`.

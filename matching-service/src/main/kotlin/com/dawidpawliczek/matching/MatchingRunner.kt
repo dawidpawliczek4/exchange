@@ -7,10 +7,10 @@ import com.dawidpawliczek.contracts.command.DepositCommand
 import com.dawidpawliczek.contracts.command.OrderCommand
 import com.dawidpawliczek.contracts.command.PlaceOrderCommand
 import com.dawidpawliczek.engine.application.OrderService
+import com.dawidpawliczek.matching.adapter.FeedTranslator
 import com.dawidpawliczek.matching.adapter.FileCommandLog
-import com.dawidpawliczek.matching.adapter.KafkaAccountFeedSink
+import com.dawidpawliczek.matching.adapter.KafkaEngineOutput
 import com.dawidpawliczek.matching.adapter.KafkaFeedWatermark
-import com.dawidpawliczek.matching.adapter.KafkaMarketFeedSink
 import com.sun.net.httpserver.HttpServer
 import io.micrometer.core.instrument.Counter
 import io.micrometer.core.instrument.binder.jvm.JvmGcMetrics
@@ -83,15 +83,9 @@ class MatchingRunner(
         val publishedMarketSeq = KafkaFeedWatermark.lastPublishedSeq(bootstrapServers, Topics.TRADES)
         val publishedAccountSeq = KafkaFeedWatermark.lastPublishedSeq(bootstrapServers, Topics.ACCOUNT)
         commandLog = FileCommandLog(journalPath)
-        orderService =
-            OrderService(
-                commandLog,
-                KafkaMarketFeedSink(producer),
-                KafkaAccountFeedSink(producer),
-                System::currentTimeMillis,
-                publishedMarketSeq,
-                publishedAccountSeq,
-            )
+        val translator = FeedTranslator(publishedMarketSeq, publishedAccountSeq)
+        orderService = OrderService(commandLog, KafkaEngineOutput(producer, translator), System::currentTimeMillis)
+        translator.recovered()
         producer.flush()
         registry = PrometheusMeterRegistry(PrometheusConfig.DEFAULT)
         registry.config().commonTags("application", "matching-service")

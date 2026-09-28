@@ -93,8 +93,9 @@ open yields a private `CancelRejected` and nothing on the public feed. Records a
 by `userId` (per-user ordering via the default partitioner), where `orders.trades` uses a
 constant key; the two topics are not ordered relative to each other, so a client may see
 an order's trades before its `OrderAccepted`.
-`AccountEvent.seq` comes from the `Ledger`'s own counter — a numbering stream
-independent of the book's.
+`MarketEvent.seq` and `AccountEvent.seq` are output sequence numbers, contiguous per
+stream and independent of each other; `FeedTranslator` in the matching-service stamps
+them ([ADR-0009](adr/0009-engine-emits-facts-wire-is-a-projection.md)).
 
 Changing a record's fields means changing the corresponding codec's byte layout in
 lockstep; codec round-trips are covered by `CommandCodecTest` / `MarketEventCodecTest` /
@@ -106,29 +107,27 @@ lockstep; codec round-trips are covered by `CommandCodecTest` / `MarketEventCode
 
 Price-time-priority limit order book: two `NavigableMap<Long, Deque<Order>>` (`TreeMap`,
 bids reverse-ordered). `submit(Order)` matches against the opposite side while prices
-cross, emits one `TradeEvent` per fill at the resting price, and rests any remainder
+cross, returns one `Matched` fact per fill at the resting price (both order ids, both
+user ids, the taker's side), and rests any remainder
 (market orders never rest — the unfilled remainder is dropped). Resting orders are also
 indexed by `(userId, clientOrderId)`: an order enters the index when it rests and leaves
 it on a full fill or a cancel, which is what `isOpen(userId, clientOrderId)` answers for
 the duplicate check. `cancel(userId, clientOrderId)` looks the order up there and removes
-it from its price level; it returns a `CancelResult` (the `CancelEvent` plus the removed
-`Order` — the domain fact the ledger release is computed from), or `null` when the id is
-not open.
+it from its price level; it returns the removed `Order` (what the ledger release is
+computed from), or `null` when the id is not open.
 `calculateMarketOrderValue(qty)` walks the asks and prices the executable part of a
 market buy (overflow → `-1`, treated as unaffordable); it is a read-only query, the book
 knows nothing about the ledger.
 
-The book stamps every event with a monotonically increasing `seq` and the `timestamp`
-its caller passes into `submit`/`cancel` — the book has no clock of its own; the
-timestamp is the command's, sampled once by `OrderService` and written to the WAL. That
-is the source of `MarketEvent.seq()/timestamp()`. Methods are `synchronized`, but in
-production only the single writer thread calls them.
+The book has no clock, no `seq` and no knowledge of the wire: it returns facts, and
+`seq`/`timestamp` are stamped downstream ([ADR-0009](adr/0009-engine-emits-facts-wire-is-a-projection.md)).
+In production only the single writer thread calls it.
 
 ### OrderService (`application/`) — the single-writer model
 
 Callers hand commands to `OrderService` and get a `CompletableFuture<Void>` back — a
-pure completion barrier ("durable and applied"), not a result carrier; events travel
-through the sinks, and exceptional completion is what stops `MatchingRunner` from
+pure completion barrier ("durable and applied"), not a result carrier; facts travel
+through the `EngineOutput` port, and exceptional completion is what stops `MatchingRunner` from
 committing offsets after a writer failure:
 
 - `submit(cmd, sourceOffset)` — blocking `queue.put` onto a bounded
@@ -145,21 +144,22 @@ One `matching-writer` thread drains batches and, per batch:
    `CommandLog`, unconditionally — including places that will fail the funds check
    ([ADR-0005](adr/0005-nsf-verdict-at-apply.md)). Order ids are assigned here, before
    logging, so replay reproduces them; so is the command's timestamp (one clock sample
-   per command, passed as an argument into every book/ledger call it makes, so every
-   event it produces carries it), so replay reproduces those too.
+   per command, handed to `EngineOutput` with every fact the command produces), so
+   replay reproduces those too.
 3. **`sync()`** — one fsync per batch (group commit), then the source-offset watermark
    advances.
 4. **Apply + publish** — only now does each command take effect, through one shared
    `apply` path (also used by `recover()`): a place whose `clientOrderId` is already open
    is rejected (`DUPLICATE_CLIENT_ORDER_ID`); otherwise it reserves funds (BUY: `price ×
    qty` cash, market BUY priced from the book; SELL: `qty` of the token) — on failure
-   the engine emits a private `OrderRejected` and the book is never touched; on success
-   it emits `OrderAccepted`, the order hits the book, each fill settles both legs (plus
-   a price-improvement release for a taker-buyer's limit), a market order's unfilled
-   remainder is released; a cancel releases the remainder's reservation (or emits
-   `CancelRejected` when the id is not open); a deposit credits the ledger. Market
-   events → `MarketFeedSink`, account events → `AccountFeedSink`, then each caller's
-   future completes.
+   the command yields a `Rejected` fact and the book is never touched; on success it
+   yields `Accepted` (the order as placed), the order hits the book, each `Matched` fill
+   settles both legs (plus a price-improvement release for a taker-buyer's limit), a
+   market order's unfilled remainder is released; a cancel releases the remainder's
+   reservation and yields `Cancelled` (or `CancelFailed` when the id is not open); a
+   deposit credits the ledger (`Deposited` / `DepositFailed`). The command's facts go
+   out in one `EngineOutput.emit(timestamp, facts)` call, then the caller's future
+   completes.
 
 WAL-before-match is the core invariant: a command is durable before it can have any
 effect, so replaying the WAL rebuilds the exact book state. Any exception in the writer
@@ -169,8 +169,11 @@ exceptionally.
 ### Ports (`ports/`)
 
 - `CommandLog` — `append(byte[])`, `sync()`, `replay(Consumer<byte[]>)`. The WAL.
-- `MarketFeedSink` — `publish(List<MarketEvent>)`. The public market-event output.
-- `AccountFeedSink` — `publish(List<AccountEvent>)`. The private per-user event output.
+- `EngineOutput` — `emit(long timestamp, List<Fact> facts)`, one call per applied
+  command (live and during `recover()`). The engine's only output; facts
+  (`engine.fact`: `Deposited`, `DepositFailed`, `Accepted`, `Rejected`, `Matched`,
+  `Cancelled`, `CancelFailed`) are immutable and carry more than the wire needs, so
+  reshaping the events does not touch the engine.
 
 Production adapters live in `:matching-service`; tests and benchmarks plug in in-memory
 ones.
@@ -204,8 +207,8 @@ complete inside the engine: deposits, reservations on place, settlement on trade
 releases on cancel, NSF rejections — all crash-safe through the shared apply path.
 
 `Ledger` holds `HashMap<Long, Wallet>` (`Wallet` = `cash` + `asset` balance, one spot
-pair) with its own event `seq` counter; like `OrderBook` it has no clock and stamps
-events with the timestamp its caller passes in.
+pair); like `OrderBook` it has no clock and no `seq`, and it emits nothing — `deposit`
+returns `boolean` and `OrderService` turns the outcome into a fact.
 Reservations are **implicit**: `reserveCash/reserveAsset` subtract from the balance
 (returning `false` — never throwing — on insufficient or negative amounts),
 `releaseCash/releaseAsset` add back, and `settle(buyer, seller, price, qty)` credits
@@ -237,17 +240,25 @@ The consumer `assign`s partition 0 explicitly (single-partition topic assumption
 manual commits, `auto.offset.reset=earliest`, and an idempotent producer. Before the
 engine is built, `KafkaFeedWatermark` reads the last record of `orders.trades` and of
 `account.events` (partition 0, `seq` from the first 8 header bytes, no decoding) and hands
-the two watermarks to `OrderService`, which republishes whatever the WAL has above them
-([ADR-0006](adr/0006-recovery-republishes-unpublished-events.md)); the runner flushes
+the two watermarks to `FeedTranslator`; `OrderService.recover()` emits every fact of the
+journal and the translator drops the events at or below the watermarks (only while
+recovering — the runner calls `translator.recovered()` once the engine is built, and
+live events are never dropped)
+([ADR-0006](adr/0006-recovery-republishes-unpublished-events.md),
+[ADR-0009](adr/0009-engine-emits-facts-wire-is-a-projection.md)); the runner flushes
 once, then seeks to `lastSourceOffset() + 1` from the recovered WAL.
 
 Adapters: `FileCommandLog` (the WAL — each record framed as
 `[4B length][4B crc32][payload]`; replay stops at the first torn or corrupt frame, which
-makes a partially written tail harmless), `KafkaMarketFeedSink` (market events →
-`orders.trades`, constant key) and `KafkaAccountFeedSink` (account events →
-`account.events`, keyed by `userId`). Both sinks share one producer, so the existing
-`flush()`-before-commit covers both topics. `InMemoryCommandLog` and
-`DummyMarketFeedSink` exist for tests.
+makes a partially written tail harmless), `FeedTranslator` and `KafkaEngineOutput`.
+`FeedTranslator` is pure (no Kafka): it maps facts to contract events — `Matched` →
+`TradeEvent`, `Cancelled` → `CancelEvent` on the market stream; `Deposited`,
+`DepositFailed`, `Accepted`, `Rejected`, `CancelFailed` → the account events — and
+stamps `seq` per stream, contiguously, from its own two counters. `KafkaEngineOutput`
+implements the engine's `EngineOutput`: translate, encode, send market events to
+`orders.trades` (constant key) and account events to `account.events` (keyed by
+`userId`), on one producer, so the existing `flush()`-before-commit covers both topics.
+`InMemoryCommandLog` exists for tests.
 
 The runner also owns everything the engine deliberately doesn't: a
 `PrometheusMeterRegistry` (common tag `application=matching-service`), the
@@ -449,10 +460,12 @@ On startup `OrderService.recover()` replays the WAL in order through the **same 
 path as live processing** — re-running each place's reserve/match/settle (reproducing
 NSF rejections, [ADR-0005](adr/0005-nsf-verdict-at-apply.md)), each cancel's release,
 and each deposit — rebuilding book, ledger, id counter, and the source-offset watermark
-*before* the writer thread starts. Replayed events are compared against the two
-published-`seq` watermarks the runner read from Kafka (market and account streams have
-independent counters) and everything above them is republished through the normal sinks
-([ADR-0006](adr/0006-recovery-republishes-unpublished-events.md)); because the WAL
+*before* the writer thread starts. Every replayed command's facts go out through
+`EngineOutput`; `FeedTranslator` renumbers them from the first WAL record, compares
+each event against the published-`seq` watermark of its stream that the runner read
+from Kafka, and republishes only what is above it
+([ADR-0006](adr/0006-recovery-republishes-unpublished-events.md),
+[ADR-0009](adr/0009-engine-emits-facts-wire-is-a-projection.md)); because the WAL
 carries the command timestamp, the republished bytes equal what the crashed run would
 have sent. On (re)assignment the consumer seeks to
 `lastSourceOffset() + 1`, so commands that were WAL-synced but whose offset commit was

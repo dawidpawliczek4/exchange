@@ -43,7 +43,7 @@ public class OrderBookBenchmark {
         for (PlaceOrderCommand c : workload) {
             Order order =
                     new Order(idSeq++, c.userId(), c.clientOrderId(), c.side(), c.price(), c.market(), c.quantity());
-            bh.consume(book.submit(order, 0));
+            bh.consume(book.submit(order));
         }
     }
 }

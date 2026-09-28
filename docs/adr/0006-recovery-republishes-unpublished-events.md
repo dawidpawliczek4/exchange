@@ -1,6 +1,6 @@
 # ADR-0006: Recovery republishes events lost before the producer flush — feed topics are ordered prefixes of the event streams
 
-Status: accepted (2026-09-02; partially supersedes [ADR-0004](0004-two-durability-layers.md) — its "known, accepted gap" consequence)
+Status: accepted (2026-09-02; partially supersedes [ADR-0004](0004-two-durability-layers.md) — its "known, accepted gap" consequence; `seq` stamping and watermark filtering partially superseded by [ADR-0009](0009-engine-emits-facts-wire-is-a-projection.md) — they now live in the matching-service's translator, the invariant is unchanged)
 
 ## Context
 

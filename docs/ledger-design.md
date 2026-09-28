@@ -16,6 +16,12 @@ Scope: **spot MVP** — margin, liquidations, and the backstop arrive with the p
 > `account.events`** (resolving §9's open question), not a `MarketEvent`; there is no
 > `BalanceChangedEvent` yet (LED-4). Treasury/mint (L7) and the gateway seed (L8) are
 > still open; deposits currently mint from outside.
+>
+> **Update (2026-09-28):** the ledger emits no events at all. Since
+> [ADR-0009](adr/0009-engine-emits-facts-wire-is-a-projection.md) the engine produces
+> domain facts and the matching-service translates them into account events and stamps
+> their `seq`; the event types and "the ledger stamps `seq`" below describe the original
+> design, not the code.
 
 ---
 

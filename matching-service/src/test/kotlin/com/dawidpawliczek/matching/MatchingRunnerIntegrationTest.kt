@@ -17,6 +17,7 @@ import com.dawidpawliczek.contracts.event.OrderAccepted
 import com.dawidpawliczek.contracts.event.OrderRejected
 import com.dawidpawliczek.contracts.event.TradeEvent
 import com.dawidpawliczek.engine.application.OrderService
+import com.dawidpawliczek.matching.adapter.FeedTranslator
 import com.dawidpawliczek.matching.adapter.FileCommandLog
 import org.apache.kafka.clients.admin.Admin
 import org.apache.kafka.clients.admin.NewTopic
@@ -290,15 +291,13 @@ class MatchingRunnerIntegrationTest {
         val neverFlushedMarket = mutableListOf<MarketEvent>()
         val neverFlushedAccount = mutableListOf<AccountEvent>()
         val log = FileCommandLog(journal)
+        val translator = FeedTranslator(1, 4)
         val crashed =
-            OrderService(
-                log,
-                { neverFlushedMarket.addAll(it) },
-                { neverFlushedAccount.addAll(it) },
-                System::currentTimeMillis,
-                1,
-                4,
-            )
+            OrderService(log, { timestamp, facts ->
+                val translated = translator.translate(timestamp, facts)
+                neverFlushedMarket.addAll(translated.market)
+                neverFlushedAccount.addAll(translated.account)
+            }, System::currentTimeMillis)
         crashed.submit(sell(101, 5), 4).join()
         crashed.submit(buy(101, 5), 5).join()
         crashed.submit(broke, 6).join()

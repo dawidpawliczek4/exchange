@@ -1,0 +1,31 @@
+package com.dawidpawliczek.matching.adapter
+
+import com.dawidpawliczek.contracts.Topics
+import com.dawidpawliczek.contracts.event.AccountEventCodec
+import com.dawidpawliczek.contracts.event.MarketEventCodec
+import com.dawidpawliczek.engine.fact.Fact
+import com.dawidpawliczek.engine.ports.EngineOutput
+import org.apache.kafka.clients.producer.KafkaProducer
+import org.apache.kafka.clients.producer.ProducerRecord
+
+class KafkaEngineOutput(
+    private val kafkaProducer: KafkaProducer<String, ByteArray>,
+    private val translator: FeedTranslator,
+) : EngineOutput {
+    override fun emit(
+        timestamp: Long,
+        facts: List<Fact>,
+    ) {
+        val translated = translator.translate(timestamp, facts)
+        for (event in translated.market) {
+            kafkaProducer.send(ProducerRecord(Topics.TRADES, MARKET_KEY, MarketEventCodec.encode(event)))
+        }
+        for (event in translated.account) {
+            kafkaProducer.send(ProducerRecord(Topics.ACCOUNT, event.userId().toString(), AccountEventCodec.encode(event)))
+        }
+    }
+
+    private companion object {
+        const val MARKET_KEY = "TRADE"
+    }
+}

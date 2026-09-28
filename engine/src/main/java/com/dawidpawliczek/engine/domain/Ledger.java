@@ -1,23 +1,14 @@
 package com.dawidpawliczek.engine.domain;
 
 import com.dawidpawliczek.contracts.Asset;
-import com.dawidpawliczek.contracts.RejectReason;
-import com.dawidpawliczek.contracts.event.AccountEvent;
-import com.dawidpawliczek.contracts.event.CancelRejected;
-import com.dawidpawliczek.contracts.event.DepositAccepted;
-import com.dawidpawliczek.contracts.event.DepositRejected;
-import com.dawidpawliczek.contracts.event.OrderAccepted;
-import com.dawidpawliczek.contracts.event.OrderRejected;
 import java.util.HashMap;
 
 public class Ledger {
 
-    long seq = 0;
-
     // userId -> Wallet
     HashMap<Long, Wallet> walletHashMap = new HashMap<>();
 
-    public AccountEvent deposit(long userId, Asset asset, long quantity, long timestamp) {
+    public boolean deposit(long userId, Asset asset, long quantity) {
         if (quantity > 0 && canAdd(quantity, balanceOf(userId, asset))) {
             Wallet wallet = walletHashMap.computeIfAbsent(userId, _ -> new Wallet());
             if (asset == Asset.QUOTE) {
@@ -25,9 +16,9 @@ public class Ledger {
             } else {
                 wallet.asset += quantity;
             }
-            return new DepositAccepted(++seq, timestamp, userId, asset);
+            return true;
         } else {
-            return new DepositRejected(++seq, timestamp, userId, asset);
+            return false;
         }
     }
 
@@ -87,17 +78,5 @@ public class Ledger {
     public void settle(long buyerId, long sellerId, long price, long quantity) {
         walletHashMap.get(buyerId).asset += quantity;
         walletHashMap.get(sellerId).cash += price * quantity;
-    }
-
-    public OrderRejected orderRejected(long userId, long clientOrderId, RejectReason reason, long timestamp) {
-        return new OrderRejected(++seq, timestamp, userId, clientOrderId, reason);
-    }
-
-    public OrderAccepted orderAccepted(long userId, long clientOrderId, long orderId, long timestamp) {
-        return new OrderAccepted(++seq, timestamp, userId, clientOrderId, orderId);
-    }
-
-    public CancelRejected cancelRejected(long userId, long clientOrderId, long timestamp) {
-        return new CancelRejected(++seq, timestamp, userId, clientOrderId);
     }
 }

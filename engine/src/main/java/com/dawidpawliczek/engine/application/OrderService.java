@@ -1,22 +1,25 @@
 package com.dawidpawliczek.engine.application;
 
 import com.dawidpawliczek.contracts.Asset;
-import com.dawidpawliczek.contracts.RejectReason;
 import com.dawidpawliczek.contracts.Side;
-import com.dawidpawliczek.contracts.Trade;
 import com.dawidpawliczek.contracts.command.CancelOrderCommand;
 import com.dawidpawliczek.contracts.command.DepositCommand;
 import com.dawidpawliczek.contracts.command.OrderCommand;
 import com.dawidpawliczek.contracts.command.PlaceOrderCommand;
-import com.dawidpawliczek.contracts.event.AccountEvent;
-import com.dawidpawliczek.contracts.event.MarketEvent;
-import com.dawidpawliczek.contracts.event.TradeEvent;
 import com.dawidpawliczek.engine.domain.Ledger;
 import com.dawidpawliczek.engine.domain.Order;
 import com.dawidpawliczek.engine.domain.OrderBook;
-import com.dawidpawliczek.engine.ports.AccountFeedSink;
+import com.dawidpawliczek.engine.fact.Accepted;
+import com.dawidpawliczek.engine.fact.CancelFailed;
+import com.dawidpawliczek.engine.fact.Cancelled;
+import com.dawidpawliczek.engine.fact.DepositFailed;
+import com.dawidpawliczek.engine.fact.Deposited;
+import com.dawidpawliczek.engine.fact.Fact;
+import com.dawidpawliczek.engine.fact.Matched;
+import com.dawidpawliczek.engine.fact.RejectReason;
+import com.dawidpawliczek.engine.fact.Rejected;
 import com.dawidpawliczek.engine.ports.CommandLog;
-import com.dawidpawliczek.engine.ports.MarketFeedSink;
+import com.dawidpawliczek.engine.ports.EngineOutput;
 import com.dawidpawliczek.engine.wire.CancelRecord;
 import com.dawidpawliczek.engine.wire.DepositRecord;
 import com.dawidpawliczek.engine.wire.PlaceRecord;
@@ -31,16 +34,13 @@ import java.util.function.LongSupplier;
 
 record Job(OrderCommand cmd, long sourceOffset, CompletableFuture<Void> result) {}
 
-record Applied(List<MarketEvent> marketEvents, List<AccountEvent> accountEvents) {}
-
 public final class OrderService {
 
     private final OrderBook orderBook = new OrderBook(); // single-writer
     private final Ledger ledger = new Ledger();
     private final AtomicLong counter = new AtomicLong(0);
     private final CommandLog commandLog;
-    private final MarketFeedSink marketFeedSink;
-    private final AccountFeedSink accountFeedSink;
+    private final EngineOutput output;
     private final LongSupplier clock;
 
     private final BlockingQueue<Job> queue = new ArrayBlockingQueue<>(1 << 16);
@@ -56,22 +56,15 @@ public final class OrderService {
         }
     }
 
-    public OrderService(CommandLog commandLog, MarketFeedSink marketFeedSink, AccountFeedSink accountFeedSink) {
-        this(commandLog, marketFeedSink, accountFeedSink, System::currentTimeMillis, 0, 0);
+    public OrderService(CommandLog commandLog, EngineOutput output) {
+        this(commandLog, output, System::currentTimeMillis);
     }
 
-    public OrderService(
-            CommandLog commandLog,
-            MarketFeedSink marketFeedSink,
-            AccountFeedSink accountFeedSink,
-            LongSupplier clock,
-            long publishedMarketSeq,
-            long publishedAccountSeq) {
+    public OrderService(CommandLog commandLog, EngineOutput output, LongSupplier clock) {
         this.commandLog = commandLog;
-        this.marketFeedSink = marketFeedSink;
-        this.accountFeedSink = accountFeedSink;
+        this.output = output;
         this.clock = clock;
-        recover(publishedMarketSeq, publishedAccountSeq);
+        recover();
         this.writerThread = new Thread(this::writerLoop, "matching-writer");
         this.writerThread.start();
     }
@@ -173,22 +166,21 @@ public final class OrderService {
         sourceWatermark = maxOffset;
 
         for (Staged s : staged) {
-            Applied applied =
+            List<Fact> facts =
                     switch (s.job().cmd()) {
-                        case CancelOrderCommand c -> applyCancel(c.clientOrderId(), c.userId(), s.timestamp());
-                        case PlaceOrderCommand _ -> applyPlace(s.order(), s.timestamp());
-                        case DepositCommand c -> applyDeposit(c.userId(), c.asset(), c.quantity(), s.timestamp());
+                        case CancelOrderCommand c -> applyCancel(c.clientOrderId(), c.userId());
+                        case PlaceOrderCommand _ -> applyPlace(s.order());
+                        case DepositCommand c -> applyDeposit(c.userId(), c.asset(), c.quantity());
                     };
 
-            marketFeedSink.publish(applied.marketEvents());
-            accountFeedSink.publish(applied.accountEvents());
+            output.emit(s.timestamp(), facts);
             s.job().result().complete(null);
         }
     }
 
-    private Applied applyPlace(Order order, long timestamp) {
+    private List<Fact> applyPlace(Order order) {
         if (orderBook.isOpen(order.userId(), order.clientOrderId())) {
-            return rejected(order, RejectReason.DUPLICATE_CLIENT_ORDER_ID, timestamp);
+            return rejected(order, RejectReason.DUPLICATE_CLIENT_ORDER_ID);
         }
         boolean reserved;
         if (order.quantity() <= 0 || (!order.isMarket() && order.price() <= 0)) {
@@ -202,48 +194,60 @@ public final class OrderService {
             reserved = ledger.reserveAsset(order.userId(), order.quantity());
         }
         if (!reserved) {
-            return rejected(order, RejectReason.NSF, timestamp);
+            return rejected(order, RejectReason.NSF);
         }
-        AccountEvent accepted = ledger.orderAccepted(order.userId(), order.clientOrderId(), order.id(), timestamp);
+        List<Fact> facts = new ArrayList<>();
+        facts.add(new Accepted(
+                order.id(),
+                order.userId(),
+                order.clientOrderId(),
+                order.side(),
+                order.price(),
+                order.isMarket(),
+                order.quantity()));
 
-        List<MarketEvent> events = orderBook.submit(order, timestamp);
-        for (MarketEvent event : events) {
-            if (!(event instanceof TradeEvent tradeEvent)) continue;
-            Trade trade = tradeEvent.trade();
-            long buyerId = order.side() == Side.BUY ? trade.takerUserId() : trade.makerUserId();
-            long sellerId = order.side() == Side.BUY ? trade.makerUserId() : trade.takerUserId();
-            ledger.settle(buyerId, sellerId, trade.price(), trade.quantity());
-            if (order.side() == Side.BUY && !order.isMarket() && order.price() > trade.price()) {
-                ledger.releaseCash(order.userId(), (order.price() - trade.price()) * trade.quantity());
+        for (Matched match : orderBook.submit(order)) {
+            long buyerId = order.side() == Side.BUY ? match.takerUserId() : match.makerUserId();
+            long sellerId = order.side() == Side.BUY ? match.makerUserId() : match.takerUserId();
+            ledger.settle(buyerId, sellerId, match.price(), match.quantity());
+            if (order.side() == Side.BUY && !order.isMarket() && order.price() > match.price()) {
+                ledger.releaseCash(order.userId(), (order.price() - match.price()) * match.quantity());
             }
+            facts.add(match);
         }
         if (order.isMarket() && order.side() == Side.SELL && order.quantity() > 0) {
             ledger.releaseAsset(order.userId(), order.quantity());
         }
-        return new Applied(events, List.of(accepted));
+        return facts;
     }
 
-    private Applied rejected(Order order, RejectReason reason, long timestamp) {
-        return new Applied(
-                List.of(), List.of(ledger.orderRejected(order.userId(), order.clientOrderId(), reason, timestamp)));
+    private List<Fact> rejected(Order order, RejectReason reason) {
+        return List.of(new Rejected(order.userId(), order.clientOrderId(), reason));
     }
 
-    private Applied applyCancel(long clientOrderId, long userId, long timestamp) {
-        var result = orderBook.cancel(userId, clientOrderId, timestamp);
-        if (result == null) {
-            return new Applied(List.of(), List.of(ledger.cancelRejected(userId, clientOrderId, timestamp)));
+    private List<Fact> applyCancel(long clientOrderId, long userId) {
+        Order cancelled = orderBook.cancel(userId, clientOrderId);
+        if (cancelled == null) {
+            return List.of(new CancelFailed(userId, clientOrderId));
         }
-        Order cancelled = result.cancelled();
         if (cancelled.side() == Side.BUY) {
             ledger.releaseCash(cancelled.userId(), cancelled.price() * cancelled.quantity());
         } else {
             ledger.releaseAsset(cancelled.userId(), cancelled.quantity());
         }
-        return new Applied(List.of(result.event()), List.of());
+        return List.of(new Cancelled(
+                cancelled.id(),
+                cancelled.userId(),
+                cancelled.clientOrderId(),
+                cancelled.side(),
+                cancelled.price(),
+                cancelled.quantity()));
     }
 
-    private Applied applyDeposit(long userId, Asset asset, long quantity, long timestamp) {
-        return new Applied(List.of(), List.of(ledger.deposit(userId, asset, quantity, timestamp)));
+    private List<Fact> applyDeposit(long userId, Asset asset, long quantity) {
+        return ledger.deposit(userId, asset, quantity)
+                ? List.of(new Deposited(userId, asset, quantity))
+                : List.of(new DepositFailed(userId, asset, quantity));
     }
 
     private static long limitCost(long price, long quantity) {
@@ -258,28 +262,20 @@ public final class OrderService {
         return ledger;
     }
 
-    private void recover(long publishedMarketSeq, long publishedAccountSeq) {
+    private void recover() {
         commandLog.replay(payload -> {
             var record = WalCodec.decode(payload);
-            Applied applied =
+            List<Fact> facts =
                     switch (record) {
                         case PlaceRecord r -> {
                             counter.set(r.order().id() + 1);
-                            yield applyPlace(r.order(), r.timestamp());
+                            yield applyPlace(r.order());
                         }
-                        case CancelRecord r -> applyCancel(r.clientOrderId(), r.userId(), r.timestamp());
-                        case DepositRecord r -> applyDeposit(r.userId(), r.asset(), r.quantity(), r.timestamp());
+                        case CancelRecord r -> applyCancel(r.clientOrderId(), r.userId());
+                        case DepositRecord r -> applyDeposit(r.userId(), r.asset(), r.quantity());
                     };
             sourceWatermark = Math.max(sourceWatermark, record.sourceOffset());
-
-            List<MarketEvent> market = applied.marketEvents().stream()
-                    .filter(e -> e.seq() > publishedMarketSeq)
-                    .toList();
-            if (!market.isEmpty()) marketFeedSink.publish(market);
-            List<AccountEvent> account = applied.accountEvents().stream()
-                    .filter(e -> e.seq() > publishedAccountSeq)
-                    .toList();
-            if (!account.isEmpty()) accountFeedSink.publish(account);
+            output.emit(record.timestamp(), facts);
         });
     }
 }

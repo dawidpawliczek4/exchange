@@ -1,9 +1,7 @@
 package com.dawidpawliczek.engine.domain;
 
-import com.dawidpawliczek.contracts.*;
-import com.dawidpawliczek.contracts.event.CancelEvent;
-import com.dawidpawliczek.contracts.event.MarketEvent;
-import com.dawidpawliczek.contracts.event.TradeEvent;
+import com.dawidpawliczek.contracts.Side;
+import com.dawidpawliczek.engine.fact.Matched;
 import java.util.*;
 
 public final class OrderBook {
@@ -13,24 +11,20 @@ public final class OrderBook {
 
     private final Map<OpenKey, Order> open = new HashMap<>();
 
-    private long seq = 0;
-
     private record OpenKey(long userId, long clientOrderId) {}
-
-    public record CancelResult(CancelEvent event, Order cancelled) {}
 
     public boolean isOpen(long userId, long clientOrderId) {
         return open.containsKey(new OpenKey(userId, clientOrderId));
     }
 
-    public CancelResult cancel(long userId, long clientOrderId, long timestamp) {
+    public Order cancel(long userId, long clientOrderId) {
         Order removed = open.remove(new OpenKey(userId, clientOrderId));
         if (removed == null) return null;
         var side = removed.side() == Side.BUY ? bids : asks;
         var level = side.get(removed.price());
         level.remove(removed);
         if (level.isEmpty()) side.remove(removed.price());
-        return new CancelResult(new CancelEvent(++seq, timestamp, removed.userId(), removed.id()), removed);
+        return removed;
     }
 
     public long calculateMarketOrderValue(long quantity) {
@@ -52,9 +46,9 @@ public final class OrderBook {
         return cost;
     }
 
-    public List<MarketEvent> submit(Order incoming, long timestamp) {
+    public List<Matched> submit(Order incoming) {
 
-        List<MarketEvent> events = new ArrayList<>();
+        List<Matched> matches = new ArrayList<>();
 
         NavigableMap<Long, Deque<Order>> opposite = (incoming.side() == Side.BUY) ? asks : bids;
 
@@ -67,9 +61,14 @@ public final class OrderBook {
                 long restingPrice = bestQueue.getKey();
 
                 long filled = Math.min(incoming.quantity(), maker.quantity());
-                Trade trade =
-                        new Trade(maker.id(), maker.userId(), incoming.id(), incoming.userId(), restingPrice, filled);
-                events.add(new TradeEvent(++seq, timestamp, trade));
+                matches.add(new Matched(
+                        maker.id(),
+                        maker.userId(),
+                        incoming.id(),
+                        incoming.userId(),
+                        incoming.side(),
+                        restingPrice,
+                        filled));
 
                 incoming.reduce(filled);
                 maker.reduce(filled);
@@ -90,7 +89,7 @@ public final class OrderBook {
             open.put(new OpenKey(incoming.userId(), incoming.clientOrderId()), incoming);
         }
 
-        return events;
+        return matches;
     }
 
     private boolean isMatch(Order incoming, Order best) {

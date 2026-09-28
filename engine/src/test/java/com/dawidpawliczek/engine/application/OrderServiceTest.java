@@ -5,24 +5,21 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.dawidpawliczek.contracts.Asset;
-import com.dawidpawliczek.contracts.RejectReason;
 import com.dawidpawliczek.contracts.Side;
-import com.dawidpawliczek.contracts.Trade;
 import com.dawidpawliczek.contracts.command.CancelOrderCommand;
 import com.dawidpawliczek.contracts.command.DepositCommand;
 import com.dawidpawliczek.contracts.command.OrderCommand;
 import com.dawidpawliczek.contracts.command.PlaceOrderCommand;
-import com.dawidpawliczek.contracts.event.AccountEvent;
-import com.dawidpawliczek.contracts.event.CancelEvent;
-import com.dawidpawliczek.contracts.event.CancelRejected;
-import com.dawidpawliczek.contracts.event.DepositAccepted;
-import com.dawidpawliczek.contracts.event.DepositRejected;
-import com.dawidpawliczek.contracts.event.MarketEvent;
-import com.dawidpawliczek.contracts.event.OrderAccepted;
-import com.dawidpawliczek.contracts.event.OrderRejected;
-import com.dawidpawliczek.contracts.event.TradeEvent;
-import com.dawidpawliczek.engine.ports.AccountFeedSink;
-import com.dawidpawliczek.engine.ports.MarketFeedSink;
+import com.dawidpawliczek.engine.fact.Accepted;
+import com.dawidpawliczek.engine.fact.CancelFailed;
+import com.dawidpawliczek.engine.fact.Cancelled;
+import com.dawidpawliczek.engine.fact.DepositFailed;
+import com.dawidpawliczek.engine.fact.Deposited;
+import com.dawidpawliczek.engine.fact.Fact;
+import com.dawidpawliczek.engine.fact.Matched;
+import com.dawidpawliczek.engine.fact.RejectReason;
+import com.dawidpawliczek.engine.fact.Rejected;
+import com.dawidpawliczek.engine.ports.EngineOutput;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -32,37 +29,28 @@ import org.junit.jupiter.api.Test;
 
 class OrderServiceTest {
 
-    private static final AccountFeedSink NO_OP_ACCOUNT_SINK = events -> {};
+    private static final EngineOutput NO_OP_OUTPUT = (timestamp, facts) -> {};
     private static final long SEED = 1_000_000;
     private static final AtomicLong CLIENT_ORDER_IDS = new AtomicLong(1_000);
 
-    private static final class RecordingMarketFeedSink implements MarketFeedSink {
-        private final List<MarketEvent> events = new ArrayList<>();
+    private record Emitted(long timestamp, List<Fact> facts) {}
+
+    private static final class RecordingOutput implements EngineOutput {
+        private final List<Emitted> emitted = new ArrayList<>();
 
         @Override
-        public void publish(List<MarketEvent> published) {
-            events.addAll(published);
+        public void emit(long timestamp, List<Fact> facts) {
+            emitted.add(new Emitted(timestamp, List.copyOf(facts)));
         }
 
-        List<MarketEvent> drain() {
-            var out = List.copyOf(events);
-            events.clear();
+        List<Emitted> drainEmitted() {
+            var out = List.copyOf(emitted);
+            emitted.clear();
             return out;
         }
-    }
 
-    private static final class RecordingAccountFeedSink implements AccountFeedSink {
-        private final List<AccountEvent> events = new ArrayList<>();
-
-        @Override
-        public void publish(List<AccountEvent> published) {
-            events.addAll(published);
-        }
-
-        List<AccountEvent> drain() {
-            var out = List.copyOf(events);
-            events.clear();
-            return out;
+        List<Fact> drain() {
+            return drainEmitted().stream().flatMap(e -> e.facts().stream()).toList();
         }
     }
 
@@ -78,8 +66,12 @@ class OrderServiceTest {
         return offset;
     }
 
-    private static List<Trade> trades(List<MarketEvent> events) {
-        return events.stream().map(e -> ((TradeEvent) e).trade()).toList();
+    private static <T extends Fact> List<T> only(Class<T> type, List<Fact> facts) {
+        return facts.stream().filter(type::isInstance).map(type::cast).toList();
+    }
+
+    private static List<Matched> matches(List<Fact> facts) {
+        return only(Matched.class, facts);
     }
 
     private static PlaceOrderCommand sell(long userId, long price, long quantity) {
@@ -102,46 +94,44 @@ class OrderServiceTest {
         return new PlaceOrderCommand(userId, CLIENT_ORDER_IDS.getAndIncrement(), side, 0, true, quantity);
     }
 
-    private static List<List<Trade>> probeSequence(OrderService service, RecordingMarketFeedSink market)
+    private static List<List<Matched>> probeSequence(OrderService service, RecordingOutput output)
             throws InterruptedException {
-        var probes = new ArrayList<List<Trade>>();
+        var probes = new ArrayList<List<Matched>>();
         submit(service, buy(6, 99, 3), 21);
-        probes.add(trades(market.drain()));
+        probes.add(matches(output.drain()));
         submit(service, buy(7, 101, 4), 22);
-        probes.add(trades(market.drain()));
+        probes.add(matches(output.drain()));
         submit(service, sell(8, 100, 2), 23);
-        probes.add(trades(market.drain()));
+        probes.add(matches(output.drain()));
         return probes;
     }
 
     @Test
     void cancelRemovesRestingOrderSoLaterOrderDoesNotTrade() throws InterruptedException {
-        var market = new RecordingMarketFeedSink();
-        var service = new OrderService(new RecordingCommandLog(), market, NO_OP_ACCOUNT_SINK);
+        var output = new RecordingOutput();
+        var service = new OrderService(new RecordingCommandLog(), output);
         seed(service, 0, 7, 9);
 
         submit(service, sell(7, 100, 5, 1), 10);
-        assertTrue(market.drain().isEmpty());
+        assertTrue(matches(output.drain()).isEmpty());
 
         submit(service, new CancelOrderCommand(7, 1), 11);
-        assertEquals(
-                0,
-                assertInstanceOf(CancelEvent.class, market.drain().getFirst()).orderId());
+        assertEquals(List.of(new Cancelled(0, 7, 1, Side.SELL, 100, 5)), output.drain());
 
         submit(service, buy(9, 100, 5), 12);
-        assertTrue(market.drain().isEmpty());
+        assertTrue(matches(output.drain()).isEmpty());
         service.close();
     }
 
     @Test
     void tradeSettlesBothSides() throws InterruptedException {
-        var market = new RecordingMarketFeedSink();
-        var service = new OrderService(new RecordingCommandLog(), market, NO_OP_ACCOUNT_SINK);
+        var output = new RecordingOutput();
+        var service = new OrderService(new RecordingCommandLog(), output);
         seed(service, 0, 7, 9);
 
         submit(service, sell(7, 100, 5), 10);
         submit(service, buy(9, 100, 5), 11);
-        assertEquals(List.of(new Trade(0, 7, 1, 9, 100, 5)), trades(market.drain()));
+        assertEquals(List.of(new Matched(0, 7, 1, 9, Side.BUY, 100, 5)), matches(output.drain()));
 
         assertEquals(SEED + 500, service.ledger().cashOf(7));
         assertEquals(SEED - 5, service.ledger().assetOf(7));
@@ -151,14 +141,30 @@ class OrderServiceTest {
     }
 
     @Test
+    void acceptedPrecedesItsMatchesAndKeepsTheOriginalQuantity() throws InterruptedException {
+        var output = new RecordingOutput();
+        var service = new OrderService(new RecordingCommandLog(), output);
+        seed(service, 0, 7, 9);
+        submit(service, sell(7, 100, 5), 10);
+        output.drain();
+
+        submit(service, buy(9, 100, 5, 1), 11);
+
+        assertEquals(
+                List.of(new Accepted(1, 9, 1, Side.BUY, 100, false, 5), new Matched(0, 7, 1, 9, Side.BUY, 100, 5)),
+                output.drain());
+        service.close();
+    }
+
+    @Test
     void priceImprovementRefundsTakerBuyer() throws InterruptedException {
-        var market = new RecordingMarketFeedSink();
-        var service = new OrderService(new RecordingCommandLog(), market, NO_OP_ACCOUNT_SINK);
+        var output = new RecordingOutput();
+        var service = new OrderService(new RecordingCommandLog(), output);
         seed(service, 0, 7, 9);
 
         submit(service, sell(7, 100, 5), 10);
         submit(service, buy(9, 105, 5), 11);
-        assertEquals(List.of(new Trade(0, 7, 1, 9, 100, 5)), trades(market.drain()));
+        assertEquals(List.of(new Matched(0, 7, 1, 9, Side.BUY, 100, 5)), matches(output.drain()));
 
         assertEquals(SEED - 500, service.ledger().cashOf(9));
         assertEquals(SEED + 5, service.ledger().assetOf(9));
@@ -166,50 +172,47 @@ class OrderServiceTest {
     }
 
     @Test
-    void nsfPlaceIsRejectedOnAccountFeedAndLedgerUntouched() throws InterruptedException {
-        var market = new RecordingMarketFeedSink();
-        var account = new RecordingAccountFeedSink();
-        var service = new OrderService(new RecordingCommandLog(), market, account);
+    void nsfPlaceIsRejectedAndLedgerUntouched() throws InterruptedException {
+        var output = new RecordingOutput();
+        var service = new OrderService(new RecordingCommandLog(), output);
 
         submit(service, buy(5, 100, 5, 77), 0);
 
-        assertTrue(market.drain().isEmpty());
-        var rejected = assertInstanceOf(OrderRejected.class, account.drain().getFirst());
-        assertEquals(5, rejected.userId());
-        assertEquals(77, rejected.clientOrderId());
-        assertEquals(RejectReason.NSF, rejected.reason());
+        assertEquals(List.of(new Rejected(5, 77, RejectReason.NSF)), output.drain());
         assertEquals(0, service.ledger().cashOf(5));
         service.close();
     }
 
     @Test
     void cancelReleasesReservation() throws InterruptedException {
-        var market = new RecordingMarketFeedSink();
-        var service = new OrderService(new RecordingCommandLog(), market, NO_OP_ACCOUNT_SINK);
+        var output = new RecordingOutput();
+        var service = new OrderService(new RecordingCommandLog(), output);
         seed(service, 0, 9);
 
         submit(service, buy(9, 100, 5, 1), 10);
         assertEquals(SEED - 500, service.ledger().cashOf(9));
+        output.drain();
 
         submit(service, new CancelOrderCommand(9, 1), 11);
-        assertInstanceOf(CancelEvent.class, market.drain().getFirst());
+        assertEquals(List.of(new Cancelled(0, 9, 1, Side.BUY, 100, 5)), output.drain());
         assertEquals(SEED, service.ledger().cashOf(9));
         service.close();
     }
 
     @Test
     void partialFillThenCancelReleasesExactlyTheRemainder() throws InterruptedException {
-        var market = new RecordingMarketFeedSink();
-        var service = new OrderService(new RecordingCommandLog(), market, NO_OP_ACCOUNT_SINK);
+        var output = new RecordingOutput();
+        var service = new OrderService(new RecordingCommandLog(), output);
         seed(service, 0, 7, 9);
 
         submit(service, buy(9, 100, 10, 1), 10);
         assertEquals(SEED - 1000, service.ledger().cashOf(9));
 
         submit(service, sell(7, 100, 6), 11);
-        assertEquals(List.of(new Trade(0, 9, 1, 7, 100, 6)), trades(market.drain()));
+        assertEquals(List.of(new Matched(0, 9, 1, 7, Side.SELL, 100, 6)), matches(output.drain()));
 
         submit(service, new CancelOrderCommand(9, 1), 12);
+        assertEquals(List.of(new Cancelled(0, 9, 1, Side.BUY, 100, 4)), output.drain());
         assertEquals(SEED - 600, service.ledger().cashOf(9));
         assertEquals(SEED + 6, service.ledger().assetOf(9));
         service.close();
@@ -217,13 +220,13 @@ class OrderServiceTest {
 
     @Test
     void marketSellReleasesUnfilledRemainder() throws InterruptedException {
-        var market = new RecordingMarketFeedSink();
-        var service = new OrderService(new RecordingCommandLog(), market, NO_OP_ACCOUNT_SINK);
+        var output = new RecordingOutput();
+        var service = new OrderService(new RecordingCommandLog(), output);
         seed(service, 0, 7, 9);
 
         submit(service, buy(9, 100, 5), 10);
         submit(service, market(7, Side.SELL, 8), 11);
-        assertEquals(List.of(new Trade(0, 9, 1, 7, 100, 5)), trades(market.drain()));
+        assertEquals(List.of(new Matched(0, 9, 1, 7, Side.SELL, 100, 5)), matches(output.drain()));
 
         assertEquals(SEED - 5, service.ledger().assetOf(7));
         assertEquals(SEED + 500, service.ledger().cashOf(7));
@@ -232,14 +235,16 @@ class OrderServiceTest {
 
     @Test
     void marketBuyReservesExactBookCost() throws InterruptedException {
-        var market = new RecordingMarketFeedSink();
-        var service = new OrderService(new RecordingCommandLog(), market, NO_OP_ACCOUNT_SINK);
+        var output = new RecordingOutput();
+        var service = new OrderService(new RecordingCommandLog(), output);
         seed(service, 0, 7, 8, 9);
 
         submit(service, sell(7, 100, 5), 10);
         submit(service, sell(8, 101, 5), 11);
         submit(service, market(9, Side.BUY, 8), 12);
-        assertEquals(List.of(new Trade(0, 7, 2, 9, 100, 5), new Trade(1, 8, 2, 9, 101, 3)), trades(market.drain()));
+        assertEquals(
+                List.of(new Matched(0, 7, 2, 9, Side.BUY, 100, 5), new Matched(1, 8, 2, 9, Side.BUY, 101, 3)),
+                matches(output.drain()));
 
         assertEquals(SEED - 803, service.ledger().cashOf(9));
         assertEquals(SEED + 8, service.ledger().assetOf(9));
@@ -247,115 +252,114 @@ class OrderServiceTest {
     }
 
     @Test
-    void acceptedPlaceEmitsOrderAcceptedWithEngineOrderId() throws InterruptedException {
-        var account = new RecordingAccountFeedSink();
-        var service = new OrderService(new RecordingCommandLog(), events -> {}, account);
+    void acceptedPlaceCarriesEngineOrderId() throws InterruptedException {
+        var output = new RecordingOutput();
+        var service = new OrderService(new RecordingCommandLog(), output);
         seed(service, 0, 7);
-        account.drain();
+        output.drain();
 
         submit(service, sell(7, 100, 5, 1), 10);
         submit(service, sell(7, 100, 5, 2), 11);
 
-        var events = account.drain();
-        assertEquals(2, events.size());
-        var first = assertInstanceOf(OrderAccepted.class, events.getFirst());
-        assertEquals(3, first.seq());
-        assertEquals(7, first.userId());
-        assertEquals(1, first.clientOrderId());
-        assertEquals(0, first.orderId());
-        var second = assertInstanceOf(OrderAccepted.class, events.getLast());
-        assertEquals(2, second.clientOrderId());
-        assertEquals(1, second.orderId());
+        assertEquals(
+                List.of(
+                        new Accepted(0, 7, 1, Side.SELL, 100, false, 5),
+                        new Accepted(1, 7, 2, Side.SELL, 100, false, 5)),
+                output.drain());
         service.close();
     }
 
     @Test
     void marketOrderIsAccepted() throws InterruptedException {
-        var account = new RecordingAccountFeedSink();
-        var service = new OrderService(new RecordingCommandLog(), events -> {}, account);
+        var output = new RecordingOutput();
+        var service = new OrderService(new RecordingCommandLog(), output);
         seed(service, 0, 7, 9);
         submit(service, buy(9, 100, 5), 10);
-        account.drain();
+        output.drain();
 
         submit(service, market(7, Side.SELL, 5), 11);
 
-        var accepted = assertInstanceOf(OrderAccepted.class, account.drain().getFirst());
+        var accepted = assertInstanceOf(Accepted.class, output.drain().getFirst());
         assertEquals(7, accepted.userId());
         assertEquals(1, accepted.orderId());
+        assertTrue(accepted.market());
         service.close();
     }
 
     @Test
     void duplicateOpenClientOrderIdIsRejectedWithoutReserving() throws InterruptedException {
-        var market = new RecordingMarketFeedSink();
-        var account = new RecordingAccountFeedSink();
-        var service = new OrderService(new RecordingCommandLog(), market, account);
+        var output = new RecordingOutput();
+        var service = new OrderService(new RecordingCommandLog(), output);
         seed(service, 0, 7, 9);
         submit(service, buy(9, 100, 5, 1), 10);
-        account.drain();
+        output.drain();
 
         submit(service, buy(9, 100, 5, 1), 11);
 
-        var rejected = assertInstanceOf(OrderRejected.class, account.drain().getFirst());
-        assertEquals(1, rejected.clientOrderId());
-        assertEquals(RejectReason.DUPLICATE_CLIENT_ORDER_ID, rejected.reason());
+        assertEquals(List.of(new Rejected(9, 1, RejectReason.DUPLICATE_CLIENT_ORDER_ID)), output.drain());
         assertEquals(SEED - 500, service.ledger().cashOf(9));
 
         submit(service, sell(7, 100, 10), 12);
-        assertEquals(List.of(new Trade(0, 9, 2, 7, 100, 5)), trades(market.drain()));
+        assertEquals(List.of(new Matched(0, 9, 2, 7, Side.SELL, 100, 5)), matches(output.drain()));
         service.close();
     }
 
     @Test
     void sameClientOrderIdFromAnotherUserIsAccepted() throws InterruptedException {
-        var account = new RecordingAccountFeedSink();
-        var service = new OrderService(new RecordingCommandLog(), events -> {}, account);
+        var output = new RecordingOutput();
+        var service = new OrderService(new RecordingCommandLog(), output);
         seed(service, 0, 7, 9);
-        account.drain();
+        output.drain();
 
         submit(service, buy(7, 100, 5, 1), 10);
         submit(service, buy(9, 100, 5, 1), 11);
 
-        assertTrue(account.drain().stream().allMatch(OrderAccepted.class::isInstance));
+        assertTrue(output.drain().stream().allMatch(Accepted.class::isInstance));
         service.close();
     }
 
     @Test
     void clientOrderIdIsReusableOnceTheOrderIsNoLongerOpen() throws InterruptedException {
-        var account = new RecordingAccountFeedSink();
-        var service = new OrderService(new RecordingCommandLog(), events -> {}, account);
+        var output = new RecordingOutput();
+        var service = new OrderService(new RecordingCommandLog(), output);
         seed(service, 0, 7, 9);
 
         submit(service, sell(7, 100, 5, 1), 10);
         submit(service, buy(9, 100, 5), 11);
         submit(service, sell(7, 100, 5, 1), 12);
         submit(service, new CancelOrderCommand(7, 1), 13);
-        account.drain();
+        output.drain();
 
         submit(service, sell(7, 100, 5, 1), 14);
 
-        var accepted = assertInstanceOf(OrderAccepted.class, account.drain().getFirst());
-        assertEquals(1, accepted.clientOrderId());
-        assertEquals(3, accepted.orderId());
+        assertEquals(List.of(new Accepted(3, 7, 1, Side.SELL, 100, false, 5)), output.drain());
         service.close();
     }
 
     @Test
-    void cancelOfUnknownClientOrderIdIsRejectedPrivately() throws InterruptedException {
-        var market = new RecordingMarketFeedSink();
-        var account = new RecordingAccountFeedSink();
-        var service = new OrderService(new RecordingCommandLog(), market, account);
+    void cancelOfUnknownClientOrderIdFails() throws InterruptedException {
+        var output = new RecordingOutput();
+        var service = new OrderService(new RecordingCommandLog(), output);
         seed(service, 0, 7, 9);
         submit(service, sell(7, 100, 5, 1), 10);
-        account.drain();
+        output.drain();
 
         submit(service, new CancelOrderCommand(9, 1), 11);
 
-        assertTrue(market.drain().isEmpty());
-        var rejected = assertInstanceOf(CancelRejected.class, account.drain().getFirst());
-        assertEquals(9, rejected.userId());
-        assertEquals(1, rejected.clientOrderId());
+        assertEquals(List.of(new CancelFailed(9, 1)), output.drain());
         assertEquals(SEED - 5, service.ledger().assetOf(7));
+        service.close();
+    }
+
+    @Test
+    void depositsSucceedOrFailWithTheirQuantity() throws InterruptedException {
+        var output = new RecordingOutput();
+        var service = new OrderService(new RecordingCommandLog(), output);
+
+        submit(service, new DepositCommand(42, Asset.BASE, 7), 0);
+        submit(service, new DepositCommand(42, Asset.QUOTE, -1), 1);
+
+        assertEquals(List.of(new Deposited(42, Asset.BASE, 7), new DepositFailed(42, Asset.QUOTE, -1)), output.drain());
         service.close();
     }
 
@@ -369,11 +373,10 @@ class OrderServiceTest {
         @Test
         void cancelBeforePlaceInOneBatchCompletesBothFutures() throws InterruptedException {
             var log = new RecordingCommandLog();
-            var market = new RecordingMarketFeedSink();
-            var account = new RecordingAccountFeedSink();
-            var service = new OrderService(log, market, account);
+            var output = new RecordingOutput();
+            var service = new OrderService(log, output);
             seed(service, 0, 7);
-            account.drain();
+            output.drain();
 
             var cancelJob = job(new CancelOrderCommand(9, 999), 10);
             var placeJob = job(sell(7, 100, 5), 11);
@@ -381,10 +384,10 @@ class OrderServiceTest {
 
             assertTrue(cancelJob.result().isDone());
             assertTrue(placeJob.result().isDone());
-            assertTrue(market.drain().isEmpty());
-            var accountEvents = account.drain();
-            assertEquals(new CancelRejected(3, accountEvents.getFirst().timestamp(), 9, 999), accountEvents.getFirst());
-            assertInstanceOf(OrderAccepted.class, accountEvents.getLast());
+            var emitted = output.drainEmitted();
+            assertEquals(2, emitted.size());
+            assertEquals(List.of(new CancelFailed(9, 999)), emitted.getFirst().facts());
+            assertInstanceOf(Accepted.class, emitted.getLast().facts().getFirst());
             assertEquals(4, log.size());
             assertEquals(11, service.lastSourceOffset());
             service.close();
@@ -392,80 +395,77 @@ class OrderServiceTest {
 
         @Test
         void placeCancelPlaceInOneBatchLeavesNothingToTrade() throws InterruptedException {
-            var market = new RecordingMarketFeedSink();
-            var service = new OrderService(new RecordingCommandLog(), market, NO_OP_ACCOUNT_SINK);
+            var output = new RecordingOutput();
+            var service = new OrderService(new RecordingCommandLog(), output);
             seed(service, 0, 7, 9);
+            output.drain();
 
             var sellJob = job(sell(7, 100, 5, 1), 10);
             var cancelJob = job(new CancelOrderCommand(7, 1), 11);
             var buyJob = job(buy(9, 100, 5), 12);
             service.processBatch(List.of(sellJob, cancelJob, buyJob));
 
-            var events = market.drain();
-            assertEquals(1, events.size());
-            assertEquals(
-                    0, assertInstanceOf(CancelEvent.class, events.getFirst()).orderId());
+            var facts = output.drain();
+            assertEquals(List.of(new Cancelled(0, 7, 1, Side.SELL, 100, 5)), only(Cancelled.class, facts));
+            assertTrue(matches(facts).isEmpty());
             assertEquals(12, service.lastSourceOffset());
             service.close();
         }
 
         @Test
         void depositBeforeCrossingPlacesInOneBatchStillTrades() throws InterruptedException {
-            var market = new RecordingMarketFeedSink();
-            var account = new RecordingAccountFeedSink();
-            var service = new OrderService(new RecordingCommandLog(), market, account);
+            var output = new RecordingOutput();
+            var service = new OrderService(new RecordingCommandLog(), output);
             seed(service, 0, 7, 9);
-            account.drain();
+            output.drain();
 
             var depositJob = job(new DepositCommand(42, Asset.QUOTE, 1000), 10);
             var sellJob = job(sell(7, 100, 5), 11);
             var buyJob = job(buy(9, 100, 5), 12);
             service.processBatch(List.of(depositJob, sellJob, buyJob));
 
-            var accountEvents = account.drain();
-            assertEquals(3, accountEvents.size());
-            assertInstanceOf(DepositAccepted.class, accountEvents.getFirst());
-            assertInstanceOf(OrderAccepted.class, accountEvents.get(1));
-            assertInstanceOf(OrderAccepted.class, accountEvents.get(2));
-            assertEquals(List.of(new Trade(0, 7, 1, 9, 100, 5)), trades(market.drain()));
+            var facts = output.drain();
+            assertEquals(
+                    List.of(Deposited.class, Accepted.class, Accepted.class, Matched.class),
+                    facts.stream().map(Object::getClass).toList());
+            assertEquals(List.of(new Matched(0, 7, 1, 9, Side.BUY, 100, 5)), matches(facts));
             assertEquals(12, service.lastSourceOffset());
             service.close();
         }
 
         @Test
         void nsfInsideBatchDoesNotDisturbLaterCommands() throws InterruptedException {
-            var market = new RecordingMarketFeedSink();
-            var account = new RecordingAccountFeedSink();
-            var service = new OrderService(new RecordingCommandLog(), market, account);
+            var output = new RecordingOutput();
+            var service = new OrderService(new RecordingCommandLog(), output);
             seed(service, 0, 7, 9);
-            account.drain();
+            output.drain();
 
             var brokeJob = job(buy(55, 100, 5), 10);
             var sellJob = job(sell(7, 100, 5), 11);
             var buyJob = job(buy(9, 100, 5), 12);
             service.processBatch(List.of(brokeJob, sellJob, buyJob));
 
-            var rejected = assertInstanceOf(OrderRejected.class, account.drain().getFirst());
-            assertEquals(55, rejected.userId());
-            assertEquals(List.of(new Trade(1, 7, 2, 9, 100, 5)), trades(market.drain()));
+            var facts = output.drain();
+            assertEquals(55, assertInstanceOf(Rejected.class, facts.getFirst()).userId());
+            assertEquals(List.of(new Matched(1, 7, 2, 9, Side.BUY, 100, 5)), matches(facts));
             service.close();
         }
 
         @Test
         void placesBeforeCancelInOneBatchTradeAndReject() throws InterruptedException {
-            var market = new RecordingMarketFeedSink();
-            var account = new RecordingAccountFeedSink();
-            var service = new OrderService(new RecordingCommandLog(), market, account);
+            var output = new RecordingOutput();
+            var service = new OrderService(new RecordingCommandLog(), output);
             seed(service, 0, 7, 9);
-            account.drain();
+            output.drain();
 
             var sellJob = job(sell(7, 100, 5), 10);
             var buyJob = job(buy(9, 100, 5), 11);
             var cancelJob = job(new CancelOrderCommand(9, 999), 12);
             service.processBatch(List.of(sellJob, buyJob, cancelJob));
 
-            assertEquals(List.of(new Trade(0, 7, 1, 9, 100, 5)), trades(market.drain()));
-            assertInstanceOf(CancelRejected.class, account.drain().getLast());
+            var facts = output.drain();
+            assertEquals(List.of(new Matched(0, 7, 1, 9, Side.BUY, 100, 5)), matches(facts));
+            assertEquals(new CancelFailed(9, 999), facts.getLast());
             assertEquals(12, service.lastSourceOffset());
             service.close();
         }
@@ -473,9 +473,10 @@ class OrderServiceTest {
         @Test
         void duplicateOffsetInsideOneBatchIsDropped() throws InterruptedException {
             var log = new RecordingCommandLog();
-            var market = new RecordingMarketFeedSink();
-            var service = new OrderService(log, market, NO_OP_ACCOUNT_SINK);
+            var output = new RecordingOutput();
+            var service = new OrderService(log, output);
             seed(service, 0, 7, 9);
+            output.drain();
 
             var sellJob = job(sell(7, 100, 5), 10);
             var duplicateJob = job(sell(7, 100, 5), 10);
@@ -483,7 +484,11 @@ class OrderServiceTest {
             service.processBatch(List.of(sellJob, duplicateJob, buyJob));
 
             assertTrue(duplicateJob.result().isDone());
-            assertEquals(List.of(new Trade(0, 7, 1, 9, 100, 5)), trades(market.drain()));
+            var emitted = output.drainEmitted();
+            assertEquals(2, emitted.size());
+            assertEquals(
+                    List.of(new Matched(0, 7, 1, 9, Side.BUY, 100, 5)),
+                    matches(emitted.stream().flatMap(e -> e.facts().stream()).toList()));
             assertEquals(6, log.size());
             assertEquals(11, service.lastSourceOffset());
             service.close();
@@ -495,62 +500,60 @@ class OrderServiceTest {
         @Test
         void recoveryReappliesCancel() throws InterruptedException {
             var log = new RecordingCommandLog();
-            var service1 = new OrderService(log, events -> {}, NO_OP_ACCOUNT_SINK);
+            var service1 = new OrderService(log, NO_OP_OUTPUT);
             seed(service1, 0, 7, 9);
             submit(service1, sell(7, 100, 5, 1), 10);
             submit(service1, new CancelOrderCommand(7, 1), 11);
             service1.close();
 
-            var market = new RecordingMarketFeedSink();
-            var service2 = new OrderService(log, market, NO_OP_ACCOUNT_SINK);
+            var output = new RecordingOutput();
+            var service2 = new OrderService(log, output);
             assertEquals(11, service2.lastSourceOffset());
-            var replayed = market.drain();
-            assertEquals(1, replayed.size());
-            assertEquals(
-                    0, assertInstanceOf(CancelEvent.class, replayed.getFirst()).orderId());
+            assertEquals(List.of(new Cancelled(0, 7, 1, Side.SELL, 100, 5)), only(Cancelled.class, output.drain()));
 
             submit(service2, buy(9, 100, 5), 12);
-            assertTrue(market.drain().isEmpty());
+            assertTrue(matches(output.drain()).isEmpty());
             service2.close();
         }
 
         @Test
         void recoveryRebuildsOpenClientOrderIds() throws InterruptedException {
             var log = new RecordingCommandLog();
-            var service1 = new OrderService(log, events -> {}, NO_OP_ACCOUNT_SINK);
+            var service1 = new OrderService(log, NO_OP_OUTPUT);
             seed(service1, 0, 7);
             submit(service1, sell(7, 100, 5, 1), 10);
             service1.close();
 
-            var account = new RecordingAccountFeedSink();
-            var service2 = new OrderService(log, events -> {}, account);
-            account.drain();
+            var output = new RecordingOutput();
+            var service2 = new OrderService(log, output);
+            output.drain();
 
             submit(service2, sell(7, 100, 5, 1), 11);
-            var rejected = assertInstanceOf(OrderRejected.class, account.drain().getFirst());
-            assertEquals(RejectReason.DUPLICATE_CLIENT_ORDER_ID, rejected.reason());
+            assertEquals(List.of(new Rejected(7, 1, RejectReason.DUPLICATE_CLIENT_ORDER_ID)), output.drain());
 
             submit(service2, new CancelOrderCommand(7, 1), 12);
-            assertTrue(account.drain().isEmpty());
+            assertEquals(List.of(new Cancelled(0, 7, 1, Side.SELL, 100, 5)), output.drain());
             service2.close();
         }
 
         @Test
         void recoveryRebuildsBookIdCounterAndWatermark() throws InterruptedException {
             var log = new RecordingCommandLog();
-            var service1 = new OrderService(log, events -> {}, NO_OP_ACCOUNT_SINK);
+            var service1 = new OrderService(log, NO_OP_OUTPUT);
             seed(service1, 0, 7, 8, 9);
             submit(service1, sell(7, 100, 5), 10);
             submit(service1, sell(8, 101, 5), 11);
             service1.close();
 
-            var market = new RecordingMarketFeedSink();
-            var service2 = new OrderService(log, market, NO_OP_ACCOUNT_SINK);
+            var output = new RecordingOutput();
+            var service2 = new OrderService(log, output);
             assertEquals(11, service2.lastSourceOffset());
-            assertTrue(market.drain().isEmpty());
+            assertTrue(matches(output.drain()).isEmpty());
 
             submit(service2, buy(9, 101, 10), 12);
-            assertEquals(List.of(new Trade(0, 7, 2, 9, 100, 5), new Trade(1, 8, 2, 9, 101, 5)), trades(market.drain()));
+            assertEquals(
+                    List.of(new Matched(0, 7, 2, 9, Side.BUY, 100, 5), new Matched(1, 8, 2, 9, Side.BUY, 101, 5)),
+                    matches(output.drain()));
             assertEquals(12, service2.lastSourceOffset());
             service2.close();
         }
@@ -558,7 +561,7 @@ class OrderServiceTest {
         @Test
         void recoveryRebuildsBalancesAndReproducesRejections() throws InterruptedException {
             var log = new RecordingCommandLog();
-            var service1 = new OrderService(log, events -> {}, NO_OP_ACCOUNT_SINK);
+            var service1 = new OrderService(log, NO_OP_OUTPUT);
             seed(service1, 0, 7, 9);
             submit(service1, sell(7, 100, 5), 10);
             submit(service1, buy(9, 100, 5), 11);
@@ -569,16 +572,13 @@ class OrderServiceTest {
             long asset9 = service1.ledger().assetOf(9);
             service1.close();
 
-            var market = new RecordingMarketFeedSink();
-            var account = new RecordingAccountFeedSink();
-            var service2 = new OrderService(log, market, account);
+            var output = new RecordingOutput();
+            var service2 = new OrderService(log, output);
             assertEquals(12, service2.lastSourceOffset());
-            assertEquals(List.of(new Trade(0, 7, 1, 9, 100, 5)), trades(market.drain()));
-            var replayedAccount = account.drain();
-            assertEquals(7, replayedAccount.size());
-            var rejected = assertInstanceOf(OrderRejected.class, replayedAccount.getLast());
-            assertEquals(55, rejected.userId());
-            assertEquals(7, rejected.seq());
+            var replayed = output.drain();
+            assertEquals(List.of(new Matched(0, 7, 1, 9, Side.BUY, 100, 5)), matches(replayed));
+            assertEquals(
+                    55, assertInstanceOf(Rejected.class, replayed.getLast()).userId());
             assertEquals(cash7, service2.ledger().cashOf(7));
             assertEquals(asset7, service2.ledger().assetOf(7));
             assertEquals(cash9, service2.ledger().cashOf(9));
@@ -586,34 +586,34 @@ class OrderServiceTest {
             assertEquals(0, service2.ledger().assetOf(55));
 
             submit(service2, buy(9, 100, 5), 13);
-            assertTrue(market.drain().isEmpty());
+            assertTrue(matches(output.drain()).isEmpty());
             service2.close();
         }
 
         @Test
         void duplicateOffsetIsDropped() throws InterruptedException {
             var log = new RecordingCommandLog();
-            var market = new RecordingMarketFeedSink();
-            var service = new OrderService(log, market, NO_OP_ACCOUNT_SINK);
+            var output = new RecordingOutput();
+            var service = new OrderService(log, output);
             seed(service, 0, 7, 9);
 
             submit(service, sell(7, 100, 5), 10);
             submit(service, sell(7, 100, 5), 10);
-            assertTrue(market.drain().isEmpty());
+            assertTrue(matches(output.drain()).isEmpty());
             assertEquals(5, log.size());
 
             submit(service, buy(9, 100, 5), 11);
-            assertEquals(List.of(new Trade(0, 7, 1, 9, 100, 5)), trades(market.drain()));
+            assertEquals(List.of(new Matched(0, 7, 1, 9, Side.BUY, 100, 5)), matches(output.drain()));
 
             submit(service, buy(9, 100, 1), 12);
-            assertTrue(market.drain().isEmpty());
+            assertTrue(matches(output.drain()).isEmpty());
             service.close();
 
-            var recoveredMarket = new RecordingMarketFeedSink();
-            var recovered = new OrderService(log, recoveredMarket, NO_OP_ACCOUNT_SINK);
-            assertEquals(List.of(new Trade(0, 7, 1, 9, 100, 5)), trades(recoveredMarket.drain()));
+            var recoveredOutput = new RecordingOutput();
+            var recovered = new OrderService(log, recoveredOutput);
+            assertEquals(List.of(new Matched(0, 7, 1, 9, Side.BUY, 100, 5)), matches(recoveredOutput.drain()));
             submit(recovered, sell(7, 100, 5), 12);
-            assertTrue(recoveredMarket.drain().isEmpty());
+            assertTrue(recoveredOutput.drain().isEmpty());
             assertEquals(7, log.size());
             recovered.close();
         }
@@ -621,26 +621,20 @@ class OrderServiceTest {
         @Test
         void recoveryReappliesDeposit() throws InterruptedException {
             var log = new RecordingCommandLog();
-            var service1 = new OrderService(log, events -> {}, NO_OP_ACCOUNT_SINK);
+            var service1 = new OrderService(log, NO_OP_OUTPUT);
             submit(service1, new DepositCommand(42, Asset.QUOTE, Long.MAX_VALUE), 0);
             service1.close();
 
-            var account = new RecordingAccountFeedSink();
-            var service2 = new OrderService(log, events -> {}, account);
+            var output = new RecordingOutput();
+            var service2 = new OrderService(log, output);
             assertEquals(0, service2.lastSourceOffset());
-            var replayed =
-                    assertInstanceOf(DepositAccepted.class, account.drain().getFirst());
-            assertEquals(1, replayed.seq());
-            assertEquals(42, replayed.userId());
+            assertEquals(List.of(new Deposited(42, Asset.QUOTE, Long.MAX_VALUE)), output.drain());
 
             submit(service2, new DepositCommand(42, Asset.QUOTE, 1), 1);
-            var rejected =
-                    assertInstanceOf(DepositRejected.class, account.drain().getFirst());
-            assertEquals(2, rejected.seq());
-            assertEquals(42, rejected.userId());
+            assertEquals(List.of(new DepositFailed(42, Asset.QUOTE, 1)), output.drain());
 
             submit(service2, new DepositCommand(42, Asset.QUOTE, 1000), 0);
-            assertTrue(account.drain().isEmpty());
+            assertTrue(output.drain().isEmpty());
             assertEquals(2, log.size());
             service2.close();
         }
@@ -648,7 +642,7 @@ class OrderServiceTest {
         @Test
         void replayIsDeterministic() throws InterruptedException {
             var log = new RecordingCommandLog();
-            var writer = new OrderService(log, events -> {}, NO_OP_ACCOUNT_SINK);
+            var writer = new OrderService(log, NO_OP_OUTPUT);
             seed(writer, 0, 1, 2, 3, 4, 5, 6, 7, 8);
             submit(writer, sell(1, 100, 5), 16);
             submit(writer, sell(2, 101, 7), 17);
@@ -657,19 +651,19 @@ class OrderServiceTest {
             submit(writer, sell(5, 99, 3), 20);
             writer.close();
 
-            var marketA = new RecordingMarketFeedSink();
-            var marketB = new RecordingMarketFeedSink();
-            var serviceA = new OrderService(log.copy(), marketA, NO_OP_ACCOUNT_SINK);
-            var serviceB = new OrderService(log.copy(), marketB, NO_OP_ACCOUNT_SINK);
+            var outputA = new RecordingOutput();
+            var outputB = new RecordingOutput();
+            var serviceA = new OrderService(log.copy(), outputA);
+            var serviceB = new OrderService(log.copy(), outputB);
             assertEquals(serviceA.lastSourceOffset(), serviceB.lastSourceOffset());
-            var replayedA = marketA.drain();
-            assertEquals(replayedA, marketB.drain());
+            var replayedA = outputA.drain();
+            assertEquals(replayedA, outputB.drain());
             assertEquals(
-                    List.of(new Trade(0, 1, 2, 3, 100, 4), new Trade(0, 1, 3, 4, 100, 1)),
-                    trades(replayedA).subList(0, 2));
+                    List.of(new Matched(0, 1, 2, 3, Side.BUY, 100, 4), new Matched(0, 1, 3, 4, Side.BUY, 100, 1)),
+                    matches(replayedA).subList(0, 2));
 
-            var probesA = probeSequence(serviceA, marketA);
-            var probesB = probeSequence(serviceB, marketB);
+            var probesA = probeSequence(serviceA, outputA);
+            var probesB = probeSequence(serviceB, outputB);
             assertEquals(probesA, probesB);
             assertEquals(serviceA.lastSourceOffset(), serviceB.lastSourceOffset());
             for (long userId : new long[] {1, 2, 3, 4, 5, 6, 7, 8}) {
@@ -682,50 +676,11 @@ class OrderServiceTest {
         }
 
         @Test
-        void replayRepublishesOnlyEventsAboveWatermarks() throws InterruptedException {
+        void replayedFactsAndTimestampsAreIdenticalToTheOriginals() throws InterruptedException {
             var log = new RecordingCommandLog();
-            var writer = new OrderService(log, events -> {}, NO_OP_ACCOUNT_SINK);
-            seed(writer, 0, 7, 9);
-            submit(writer, sell(7, 100, 5), 10);
-            submit(writer, buy(9, 100, 5), 11);
-            submit(writer, new CancelOrderCommand(7, 999), 12);
-            submit(writer, sell(55, 100, 5), 13);
-            writer.close();
-
-            var market = new RecordingMarketFeedSink();
-            var account = new RecordingAccountFeedSink();
-            var partial = new OrderService(log.copy(), market, account, System::currentTimeMillis, 0, 6);
-            var replayedMarket = market.drain();
-            assertEquals(1, replayedMarket.size());
-            assertEquals(
-                    1,
-                    assertInstanceOf(TradeEvent.class, replayedMarket.getFirst())
-                            .seq());
-            var replayedAccount = account.drain();
-            assertEquals(2, replayedAccount.size());
-            assertEquals(
-                    7,
-                    assertInstanceOf(CancelRejected.class, replayedAccount.getFirst())
-                            .seq());
-            assertEquals(
-                    8,
-                    assertInstanceOf(OrderRejected.class, replayedAccount.getLast())
-                            .seq());
-            partial.close();
-
-            var complete = new OrderService(log.copy(), market, account, System::currentTimeMillis, 1, 8);
-            assertTrue(market.drain().isEmpty());
-            assertTrue(account.drain().isEmpty());
-            complete.close();
-        }
-
-        @Test
-        void replayedEventsAreByteIdenticalToTheOriginals() throws InterruptedException {
-            var log = new RecordingCommandLog();
-            var originalMarket = new RecordingMarketFeedSink();
-            var originalAccount = new RecordingAccountFeedSink();
+            var original = new RecordingOutput();
             var ticking = new AtomicLong(1_000);
-            var writer = new OrderService(log, originalMarket, originalAccount, ticking::getAndIncrement, 0, 0);
+            var writer = new OrderService(log, original, ticking::getAndIncrement);
             seed(writer, 0, 7, 9);
             submit(writer, sell(7, 100, 5), 10);
             submit(writer, buy(9, 101, 8, 1), 11);
@@ -733,11 +688,9 @@ class OrderServiceTest {
             submit(writer, sell(55, 100, 5), 13);
             writer.close();
 
-            var market = new RecordingMarketFeedSink();
-            var account = new RecordingAccountFeedSink();
-            var recovered = new OrderService(log, market, account, () -> 42, 0, 0);
-            assertEquals(originalMarket.drain(), market.drain());
-            assertEquals(originalAccount.drain(), account.drain());
+            var output = new RecordingOutput();
+            var recovered = new OrderService(log, output, () -> 42);
+            assertEquals(original.drainEmitted(), output.drainEmitted());
             recovered.close();
         }
     }
