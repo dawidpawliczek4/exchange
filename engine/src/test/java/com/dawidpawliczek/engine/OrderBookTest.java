@@ -9,6 +9,7 @@ import com.dawidpawliczek.contracts.Side;
 import com.dawidpawliczek.engine.domain.Order;
 import com.dawidpawliczek.engine.domain.OrderBook;
 import com.dawidpawliczek.engine.fact.Matched;
+import com.dawidpawliczek.engine.fact.Rested;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -24,10 +25,8 @@ public class OrderBookTest {
         var B1 = new Order(3, 30, 3, Side.BUY, 100, false, 4);
         var B2 = new Order(4, 40, 4, Side.BUY, 101, false, 9);
 
-        var S1Trades = ob.submit(S1);
-        assert (S1Trades.isEmpty());
-        var S2Trades = ob.submit(S2);
-        assert (S2Trades.isEmpty());
+        assertEquals(List.of(new Rested(1, 10, 1, Side.SELL, 100, 10)), ob.submit(S1));
+        assertEquals(List.of(new Rested(2, 20, 2, Side.SELL, 101, 8)), ob.submit(S2));
 
         var expectedB1Trades = List.of(new Matched(1, 10, 3, 30, Side.BUY, 100, 4));
         var B1Trades = ob.submit(B1);
@@ -81,7 +80,8 @@ public class OrderBookTest {
         var trades = ob.submit(new Order(2, 30, 2, Side.BUY, 0, true, 8));
         assertEquals(List.of(new Matched(1, 10, 2, 30, Side.BUY, 100, 5)), trades);
 
-        assertTrue(ob.submit(new Order(3, 40, 3, Side.SELL, 1, false, 1)).isEmpty());
+        assertEquals(
+                List.of(new Rested(3, 40, 3, Side.SELL, 1, 1)), ob.submit(new Order(3, 40, 3, Side.SELL, 1, false, 1)));
     }
 
     @Test
@@ -92,8 +92,19 @@ public class OrderBookTest {
         var trades = ob.submit(new Order(2, 30, 2, Side.SELL, 0, true, 8));
         assertEquals(List.of(new Matched(1, 10, 2, 30, Side.SELL, 100, 5)), trades);
 
-        assertTrue(ob.submit(new Order(3, 40, 3, Side.BUY, Long.MAX_VALUE, false, 1))
-                .isEmpty());
+        assertEquals(
+                List.of(new Rested(3, 40, 3, Side.BUY, Long.MAX_VALUE, 1)),
+                ob.submit(new Order(3, 40, 3, Side.BUY, Long.MAX_VALUE, false, 1)));
+    }
+
+    @Test
+    void partialFillRestsTheRemainderAfterItsMatches() {
+        var ob = new OrderBook();
+        ob.submit(new Order(1, 10, 1, Side.SELL, 100, false, 5));
+
+        assertEquals(
+                List.of(new Matched(1, 10, 2, 30, Side.BUY, 100, 5), new Rested(2, 30, 7, Side.BUY, 101, 3)),
+                ob.submit(new Order(2, 30, 7, Side.BUY, 101, false, 8)));
     }
 
     @Test
@@ -108,7 +119,7 @@ public class OrderBookTest {
         var matches = ob.submit(taker);
 
         assertEquals(1, matches.size());
-        var t = matches.getFirst();
+        var t = (Matched) matches.getFirst();
         assertEquals(1, t.makerOrderId());
         assertEquals(10, t.makerUserId());
         assertEquals(2, t.takerOrderId());
@@ -139,7 +150,9 @@ public class OrderBookTest {
 
         assertEquals(1, ob.cancel(10, 1).id());
 
-        assertTrue(ob.submit(new Order(2, 30, 2, Side.BUY, 100, false, 10)).isEmpty());
+        assertEquals(
+                List.of(new Rested(2, 30, 2, Side.BUY, 100, 10)),
+                ob.submit(new Order(2, 30, 2, Side.BUY, 100, false, 10)));
     }
 
     @Test
@@ -149,7 +162,9 @@ public class OrderBookTest {
 
         assertEquals(1, ob.cancel(10, 1).id());
 
-        assertTrue(ob.submit(new Order(2, 30, 2, Side.SELL, 100, false, 10)).isEmpty());
+        assertEquals(
+                List.of(new Rested(2, 30, 2, Side.SELL, 100, 10)),
+                ob.submit(new Order(2, 30, 2, Side.SELL, 100, false, 10)));
     }
 
     @Test
@@ -161,7 +176,8 @@ public class OrderBookTest {
         ob.cancel(10, 1);
 
         var trades = ob.submit(new Order(3, 30, 3, Side.BUY, 100, false, 10));
-        assertEquals(List.of(new Matched(2, 20, 3, 30, Side.BUY, 100, 3)), trades);
+        assertEquals(
+                List.of(new Matched(2, 20, 3, 30, Side.BUY, 100, 3), new Rested(3, 30, 3, Side.BUY, 100, 7)), trades);
     }
 
     @Test
@@ -192,7 +208,9 @@ public class OrderBookTest {
         assertEquals(1, cancelled.id());
         assertEquals(6, cancelled.quantity());
 
-        assertTrue(ob.submit(new Order(3, 40, 3, Side.BUY, 100, false, 6)).isEmpty());
+        assertEquals(
+                List.of(new Rested(3, 40, 3, Side.BUY, 100, 6)),
+                ob.submit(new Order(3, 40, 3, Side.BUY, 100, false, 6)));
     }
 
     @Test

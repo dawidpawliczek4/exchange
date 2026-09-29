@@ -80,7 +80,7 @@ class MatchingRunner(
                     put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, false)
                 },
             )
-        val publishedMarketSeq = KafkaFeedWatermark.lastPublishedSeq(bootstrapServers, Topics.TRADES)
+        val publishedMarketSeq = KafkaFeedWatermark.lastPublishedSeq(bootstrapServers, Topics.MARKET)
         val publishedAccountSeq = KafkaFeedWatermark.lastPublishedSeq(bootstrapServers, Topics.ACCOUNT)
         commandLog = FileCommandLog(journalPath)
         val translator = FeedTranslator(publishedMarketSeq, publishedAccountSeq)

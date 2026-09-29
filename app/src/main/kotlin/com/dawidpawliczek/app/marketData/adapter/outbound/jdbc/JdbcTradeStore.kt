@@ -14,23 +14,21 @@ class JdbcTradeStore(
 ) : TradeStore {
     override fun append(trades: List<TradeEvent>) {
         jdbc.batchUpdate(INSERT, trades, trades.size) { ps, event ->
-            val trade = event.trade
             ps.setObject(1, OffsetDateTime.ofInstant(Instant.ofEpochMilli(event.timestamp), ZoneOffset.UTC))
             ps.setLong(2, event.seq)
-            ps.setLong(3, trade.makerId)
-            ps.setLong(4, trade.makerUserId)
-            ps.setLong(5, trade.takerId)
-            ps.setLong(6, trade.takerUserId)
-            ps.setLong(7, trade.price)
-            ps.setLong(8, trade.quantity)
+            ps.setLong(3, event.makerOrderId)
+            ps.setLong(4, event.takerOrderId)
+            ps.setString(5, event.takerSide.name)
+            ps.setLong(6, event.price)
+            ps.setLong(7, event.quantity)
         }
     }
 
     private companion object {
         const val INSERT =
             """
-            INSERT INTO trades (ts, seq, maker_order_id, maker_user_id, taker_order_id, taker_user_id, price, quantity)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO trades (ts, seq, maker_order_id, taker_order_id, taker_side, price, quantity)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT DO NOTHING
             """
     }

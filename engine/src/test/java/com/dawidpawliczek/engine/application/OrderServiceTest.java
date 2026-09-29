@@ -19,6 +19,7 @@ import com.dawidpawliczek.engine.fact.Fact;
 import com.dawidpawliczek.engine.fact.Matched;
 import com.dawidpawliczek.engine.fact.RejectReason;
 import com.dawidpawliczek.engine.fact.Rejected;
+import com.dawidpawliczek.engine.fact.Rested;
 import com.dawidpawliczek.engine.ports.EngineOutput;
 import java.util.ArrayList;
 import java.util.List;
@@ -157,6 +158,26 @@ class OrderServiceTest {
     }
 
     @Test
+    void partialFillRestsTheRemainderAfterItsMatches() throws InterruptedException {
+        var output = new RecordingOutput();
+        var service = new OrderService(new RecordingCommandLog(), output);
+        seed(service, 0, 7, 9);
+        submit(service, sell(7, 100, 5), 10);
+        output.drain();
+
+        submit(service, buy(9, 100, 8, 1), 11);
+
+        assertEquals(
+                List.of(
+                        new Accepted(1, 9, 1, Side.BUY, 100, false, 8),
+                        new Matched(0, 7, 1, 9, Side.BUY, 100, 5),
+                        new Rested(1, 9, 1, Side.BUY, 100, 3)),
+                output.drain());
+        assertEquals(SEED - 800, service.ledger().cashOf(9));
+        service.close();
+    }
+
+    @Test
     void priceImprovementRefundsTakerBuyer() throws InterruptedException {
         var output = new RecordingOutput();
         var service = new OrderService(new RecordingCommandLog(), output);
@@ -265,7 +286,7 @@ class OrderServiceTest {
                 List.of(
                         new Accepted(0, 7, 1, Side.SELL, 100, false, 5),
                         new Accepted(1, 7, 2, Side.SELL, 100, false, 5)),
-                output.drain());
+                only(Accepted.class, output.drain()));
         service.close();
     }
 
@@ -314,7 +335,9 @@ class OrderServiceTest {
         submit(service, buy(7, 100, 5, 1), 10);
         submit(service, buy(9, 100, 5, 1), 11);
 
-        assertTrue(output.drain().stream().allMatch(Accepted.class::isInstance));
+        var facts = output.drain();
+        assertEquals(2, only(Accepted.class, facts).size());
+        assertTrue(only(Rejected.class, facts).isEmpty());
         service.close();
     }
 
@@ -332,7 +355,9 @@ class OrderServiceTest {
 
         submit(service, sell(7, 100, 5, 1), 14);
 
-        assertEquals(List.of(new Accepted(3, 7, 1, Side.SELL, 100, false, 5)), output.drain());
+        assertEquals(
+                List.of(new Accepted(3, 7, 1, Side.SELL, 100, false, 5), new Rested(3, 7, 1, Side.SELL, 100, 5)),
+                output.drain());
         service.close();
     }
 
@@ -426,7 +451,7 @@ class OrderServiceTest {
 
             var facts = output.drain();
             assertEquals(
-                    List.of(Deposited.class, Accepted.class, Accepted.class, Matched.class),
+                    List.of(Deposited.class, Accepted.class, Rested.class, Accepted.class, Matched.class),
                     facts.stream().map(Object::getClass).toList());
             assertEquals(List.of(new Matched(0, 7, 1, 9, Side.BUY, 100, 5)), matches(facts));
             assertEquals(12, service.lastSourceOffset());

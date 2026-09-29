@@ -9,8 +9,6 @@ import com.dawidpawliczek.contracts.Asset
 import com.dawidpawliczek.contracts.Topics
 import com.dawidpawliczek.contracts.command.CommandCodec
 import com.dawidpawliczek.contracts.command.DepositCommand
-import com.dawidpawliczek.contracts.event.CancelEvent
-import com.dawidpawliczek.contracts.event.TradeEvent
 import com.dawidpawliczek.matching.MatchingRunner
 import org.apache.kafka.clients.producer.KafkaProducer
 import org.apache.kafka.clients.producer.ProducerConfig
@@ -22,7 +20,6 @@ import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.assertNull
 import org.junit.jupiter.api.io.TempDir
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureRestTestClient
@@ -45,6 +42,7 @@ import org.testcontainers.junit.jupiter.Testcontainers
 import org.testcontainers.kafka.KafkaContainer
 import org.testcontainers.postgresql.PostgreSQLContainer
 import org.testcontainers.utility.DockerImageName
+import tools.jackson.databind.JsonNode
 import tools.jackson.databind.ObjectMapper
 import java.nio.file.Path
 import java.util.Properties
@@ -120,19 +118,27 @@ class TradeFlowE2eTest {
             postOrder(tokens.accessToken, "SELL", 100, 5)
             postOrder(tokens.accessToken, "BUY", 100, 5)
 
-            val json = messages.poll(30, TimeUnit.SECONDS)
-            assertNotNull(json, "no trade arrived on /marketdata within 30s")
+            val added = nextFrame(messages, "orderAdded")
+            assertEquals(setOf("type", "seq", "timestamp", "orderId", "side", "price", "quantity"), keys(added))
+            assertEquals(0L, added.get("orderId").asLong())
+            assertEquals("SELL", added.get("side").asString())
 
-            val event = mapper.readValue(json, TradeEvent::class.java)
-            assertEquals(100L, event.trade().price())
-            assertEquals(5L, event.trade().quantity())
-            assertEquals(userId, event.trade().makerUserId())
-            assertEquals(userId, event.trade().takerUserId())
-            assertTrue(event.seq() > 0)
-            assertTrue(event.timestamp() > 0)
+            val trade = nextFrame(messages, "trade")
+            assertEquals(0L, trade.get("makerOrderId").asLong())
+            assertEquals(1L, trade.get("takerOrderId").asLong())
+            assertEquals("BUY", trade.get("takerSide").asString())
+            assertEquals(100L, trade.get("price").asLong())
+            assertEquals(5L, trade.get("quantity").asLong())
+            assertEquals(
+                setOf("type", "seq", "timestamp", "makerOrderId", "takerOrderId", "takerSide", "price", "quantity"),
+                keys(trade),
+            )
+            assertTrue(trade.get("seq").asLong() > added.get("seq").asLong())
+            val timestamp = trade.get("timestamp").asLong()
+            assertTrue(timestamp > 0)
 
-            val candle = awaitCandle(event.timestamp())
-            assertEquals(event.timestamp() / 5_000 * 5_000, candle.bucketStart)
+            val candle = awaitCandle(timestamp)
+            assertEquals(timestamp / 5_000 * 5_000, candle.bucketStart)
             assertEquals(100L, candle.open)
             assertEquals(100L, candle.close)
             assertEquals(5L, candle.volume)
@@ -165,21 +171,21 @@ class TradeFlowE2eTest {
             val clientOrderId = postOrder(tokens.accessToken, "SELL", 100, 5)
             cancelOrder(tokens.accessToken, clientOrderId)
 
-            val json = messages.poll(30, TimeUnit.SECONDS)
-            assertNotNull(json, "no cancel event arrived on /marketdata within 30s")
-
-            val event = mapper.readValue(json, CancelEvent::class.java)
-            assertEquals(0L, event.orderId())
-            assertEquals(userId, event.userId())
-            assertTrue(event.seq() > 0)
-            assertTrue(event.timestamp() > 0)
+            assertEquals(0L, nextFrame(messages, "orderAdded").get("orderId").asLong())
+            val deleted = nextFrame(messages, "orderDeleted")
+            assertEquals(0L, deleted.get("orderId").asLong())
+            assertEquals(setOf("type", "seq", "timestamp", "orderId"), keys(deleted))
+            assertTrue(deleted.get("timestamp").asLong() > 0)
 
             postOrder(tokens.accessToken, "BUY", 100, 5)
-            assertNull(messages.poll(2, TimeUnit.SECONDS), "cancelled order must not trade")
+            assertEquals(1L, nextFrame(messages, "orderAdded").get("orderId").asLong())
+            assertTrue(framesWithin(messages, 2).none { it.get("type").asString() == "trade" }, "cancelled order must not trade")
 
             session.close()
         }
     }
+
+    private fun keys(frame: JsonNode): Set<String> = frame.properties().map { it.key }.toSet()
 
     private fun register(): AuthTokens =
         client
@@ -268,6 +274,31 @@ class TradeFlowE2eTest {
             .returnResult()
             .responseBody!!
             .clientOrderId
+
+    private fun nextFrame(
+        messages: BlockingQueue<String>,
+        type: String,
+    ): JsonNode {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
+        while (true) {
+            val json = messages.poll(deadline - System.nanoTime(), TimeUnit.NANOSECONDS)
+            assertNotNull(json, "no $type frame arrived on /marketdata within 30s")
+            val frame = mapper.readTree(json)
+            if (frame.get("type").asString() == type) return frame
+        }
+    }
+
+    private fun framesWithin(
+        messages: BlockingQueue<String>,
+        seconds: Long,
+    ): List<JsonNode> {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(seconds)
+        val frames = mutableListOf<JsonNode>()
+        while (true) {
+            val json = messages.poll(deadline - System.nanoTime(), TimeUnit.NANOSECONDS) ?: return frames
+            frames.add(mapper.readTree(json))
+        }
+    }
 
     private fun collector(messages: BlockingQueue<String>) =
         object : TextWebSocketHandler() {

@@ -13,27 +13,37 @@ export interface CandleHistoryItem {
   tradeCount: number
 }
 
+export type Side = 'BUY' | 'SELL'
+
 export interface TradeFrame {
+  type: 'trade'
   seq: number
   timestamp: number
-  trade: {
-    makerId: number
-    makerUserId: number
-    takerId: number
-    takerUserId: number
-    price: number
-    quantity: number
-  }
+  makerOrderId: number
+  takerOrderId: number
+  takerSide: Side
+  price: number
+  quantity: number
 }
 
-export interface CancelFrame {
+export interface OrderAddedFrame {
+  type: 'orderAdded'
   seq: number
   timestamp: number
-  userId: number
+  orderId: number
+  side: Side
+  price: number
+  quantity: number
+}
+
+export interface OrderDeletedFrame {
+  type: 'orderDeleted'
+  seq: number
+  timestamp: number
   orderId: number
 }
 
-export type MarketFrame = TradeFrame | CancelFrame
+export type MarketFrame = TradeFrame | OrderAddedFrame | OrderDeletedFrame
 
 export interface Bar {
   time: UTCTimestamp
@@ -44,7 +54,7 @@ export interface Bar {
 }
 
 export function isTrade(frame: MarketFrame): frame is TradeFrame {
-  return 'trade' in frame
+  return frame.type === 'trade'
 }
 
 export function toBar(candle: CandleHistoryItem): Bar {
@@ -63,7 +73,7 @@ export function applyTrade(
   intervalMs = INTERVAL_MS,
 ): Bar {
   const time = ((Math.floor(frame.timestamp / intervalMs) * intervalMs) / 1000) as UTCTimestamp
-  const price = frame.trade.price
+  const price = frame.price
 
   if (current !== undefined && time < current.time) return current
 

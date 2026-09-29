@@ -1,5 +1,6 @@
 package com.dawidpawliczek.app.marketData.application.service
 
+import com.dawidpawliczek.app.marketData.application.model.MarketFrame
 import com.dawidpawliczek.app.marketData.application.port.inbound.BroadcastMarketData
 import com.dawidpawliczek.app.marketData.application.port.outbound.MarketDataBroadcaster
 import com.dawidpawliczek.contracts.event.MarketEvent
@@ -13,6 +14,6 @@ class MarketDataService(
     private val mapper: ObjectMapper,
 ) : BroadcastMarketData {
     override fun broadcast(event: MarketEvent) {
-        broadcaster.broadcast(mapper.writeValueAsString(event))
+        broadcaster.broadcast(mapper.writeValueAsString(MarketFrame.of(event)))
     }
 }

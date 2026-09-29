@@ -1,14 +1,14 @@
 package com.dawidpawliczek.matching.adapter
 
 import com.dawidpawliczek.contracts.RejectReason
-import com.dawidpawliczek.contracts.Trade
 import com.dawidpawliczek.contracts.event.AccountEvent
-import com.dawidpawliczek.contracts.event.CancelEvent
 import com.dawidpawliczek.contracts.event.CancelRejected
 import com.dawidpawliczek.contracts.event.DepositAccepted
 import com.dawidpawliczek.contracts.event.DepositRejected
 import com.dawidpawliczek.contracts.event.MarketEvent
 import com.dawidpawliczek.contracts.event.OrderAccepted
+import com.dawidpawliczek.contracts.event.OrderAdded
+import com.dawidpawliczek.contracts.event.OrderDeleted
 import com.dawidpawliczek.contracts.event.OrderRejected
 import com.dawidpawliczek.contracts.event.TradeEvent
 import com.dawidpawliczek.engine.fact.Accepted
@@ -19,6 +19,7 @@ import com.dawidpawliczek.engine.fact.Deposited
 import com.dawidpawliczek.engine.fact.Fact
 import com.dawidpawliczek.engine.fact.Matched
 import com.dawidpawliczek.engine.fact.Rejected
+import com.dawidpawliczek.engine.fact.Rested
 import com.dawidpawliczek.engine.fact.RejectReason as EngineRejectReason
 
 class FeedTranslator(
@@ -68,19 +69,21 @@ class FeedTranslator(
                         TradeEvent(
                             ++marketSeq,
                             timestamp,
-                            Trade(
-                                fact.makerOrderId(),
-                                fact.makerUserId(),
-                                fact.takerOrderId(),
-                                fact.takerUserId(),
-                                fact.price(),
-                                fact.quantity(),
-                            ),
+                            fact.makerOrderId(),
+                            fact.takerOrderId(),
+                            fact.takerSide(),
+                            fact.price(),
+                            fact.quantity(),
                         )
                 }
 
+                is Rested -> {
+                    market +=
+                        OrderAdded(++marketSeq, timestamp, fact.orderId(), fact.side(), fact.price(), fact.remainingQuantity())
+                }
+
                 is Cancelled -> {
-                    market += CancelEvent(++marketSeq, timestamp, fact.userId(), fact.orderId())
+                    market += OrderDeleted(++marketSeq, timestamp, fact.orderId())
                 }
             }
         }

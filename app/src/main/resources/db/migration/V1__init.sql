@@ -27,9 +27,8 @@ CREATE TABLE trades
     ts             TIMESTAMPTZ NOT NULL,
     seq            BIGINT      NOT NULL,
     maker_order_id BIGINT      NOT NULL,
-    maker_user_id  BIGINT      NOT NULL,
     taker_order_id BIGINT      NOT NULL,
-    taker_user_id  BIGINT      NOT NULL,
+    taker_side     TEXT        NOT NULL CHECK (taker_side IN ('BUY', 'SELL')),
     price          BIGINT      NOT NULL,
     quantity       BIGINT      NOT NULL,
     PRIMARY KEY (ts, seq)

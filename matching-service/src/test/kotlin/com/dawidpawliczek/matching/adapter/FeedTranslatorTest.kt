@@ -3,12 +3,12 @@ package com.dawidpawliczek.matching.adapter
 import com.dawidpawliczek.contracts.Asset
 import com.dawidpawliczek.contracts.RejectReason
 import com.dawidpawliczek.contracts.Side
-import com.dawidpawliczek.contracts.Trade
-import com.dawidpawliczek.contracts.event.CancelEvent
 import com.dawidpawliczek.contracts.event.CancelRejected
 import com.dawidpawliczek.contracts.event.DepositAccepted
 import com.dawidpawliczek.contracts.event.DepositRejected
 import com.dawidpawliczek.contracts.event.OrderAccepted
+import com.dawidpawliczek.contracts.event.OrderAdded
+import com.dawidpawliczek.contracts.event.OrderDeleted
 import com.dawidpawliczek.contracts.event.OrderRejected
 import com.dawidpawliczek.contracts.event.TradeEvent
 import com.dawidpawliczek.engine.fact.Accepted
@@ -18,6 +18,7 @@ import com.dawidpawliczek.engine.fact.DepositFailed
 import com.dawidpawliczek.engine.fact.Deposited
 import com.dawidpawliczek.engine.fact.Matched
 import com.dawidpawliczek.engine.fact.Rejected
+import com.dawidpawliczek.engine.fact.Rested
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -49,7 +50,7 @@ class FeedTranslatorTest {
 
         assertEquals(listOf(OrderAccepted(1, ts, 9, 42, 3)), translated.account)
         assertEquals(
-            listOf(TradeEvent(1, ts, Trade(1, 7, 3, 9, 100, 5)), TradeEvent(2, ts, Trade(2, 8, 3, 9, 101, 3))),
+            listOf(TradeEvent(1, ts, 1, 3, Side.BUY, 100, 5), TradeEvent(2, ts, 2, 3, Side.BUY, 101, 3)),
             translated.market,
         )
     }
@@ -78,7 +79,7 @@ class FeedTranslatorTest {
         val cancelled = translator.translate(ts, listOf(Cancelled(4, 9, 1, Side.SELL, 100, 5)))
         val failed = translator.translate(ts, listOf(CancelFailed(9, 2)))
 
-        assertEquals(listOf(CancelEvent(1, ts, 9, 4)), cancelled.market)
+        assertEquals(listOf(OrderDeleted(1, ts, 4)), cancelled.market)
         assertTrue(cancelled.account.isEmpty())
         assertTrue(failed.market.isEmpty())
         assertEquals(listOf(CancelRejected(1, ts, 9, 2)), failed.account)
@@ -116,7 +117,7 @@ class FeedTranslatorTest {
 
         assertTrue(first.market.isEmpty())
         assertEquals(listOf(3L), first.account.map { it.seq() })
-        assertEquals(listOf(CancelEvent(2, ts, 9, 1)), second.market)
+        assertEquals(listOf(OrderDeleted(2, ts, 1)), second.market)
     }
 
     @Test
@@ -128,5 +129,23 @@ class FeedTranslatorTest {
 
         assertEquals(listOf(1L), translated.account.map { it.seq() })
         assertEquals(listOf(1L), translated.market.map { it.seq() })
+    }
+
+    @Test
+    fun restedRemainderIsAnnouncedAfterItsTrades() {
+        val translated =
+            FeedTranslator(0, 0).translate(
+                ts,
+                listOf(
+                    Accepted(3, 9, 42, Side.BUY, 101, false, 8),
+                    Matched(1, 7, 3, 9, Side.BUY, 100, 5),
+                    Rested(3, 9, 42, Side.BUY, 101, 3),
+                ),
+            )
+
+        assertEquals(
+            listOf(TradeEvent(1, ts, 1, 3, Side.BUY, 100, 5), OrderAdded(2, ts, 3, Side.BUY, 101, 3)),
+            translated.market,
+        )
     }
 }

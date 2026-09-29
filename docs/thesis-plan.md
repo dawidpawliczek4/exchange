@@ -80,7 +80,10 @@ unchanged: the tape-store minimal viable defined up front + gates + cut order (�
   `account.events` has no consumer, the frontend is a candlestick chart (Vue +
   lightweight-charts) with no book/order form/balances/orders, `OrderAccepted` is done
   (with `clientOrderId`, ADR-0008) but has no consumer yet,
-  the public feed carries only trades + cancels (no "order rested" event). `just demo`
+  the public feed is now an anonymous L3 stream on `market.events` (trades by order id,
+  `OrderAdded`, `OrderDeleted` — ADR-0010) from which a book can be rebuilt, but no
+  gateway projection consumes it yet; the engine emits domain facts and the
+  matching-service projects them onto the wire (ADR-0009). `just demo`
   and the README quick-start are therefore broken (unfunded orders → silent NSF).
 - Crowd: ZI (random), seeded, on virtual threads, deposits via a raw producer.
 - Measurement apparatus: `OrderBookBenchmark` (closed-loop, 9–20M ops/s) +
@@ -99,9 +102,9 @@ unchanged: the tape-store minimal viable defined up front + gates + cut order (�
 bot crowd / HTTP gateway (deposit-on-registration)
         → Kafka (orders.commands)
         → matching-service [Ledger → MatchingEngine, single-writer, WAL + checkpoint]   ← JVM
-        → Kafka (orders.trades: trades + cancels + resting; account.events: accepted/rejected/balance)
+        → Kafka (market.events: anonymous L3 — trades + added + deleted; account.events: accepted/rejected/balance)
         → gateway: projections (L2 book, per-user account) → REST + WebSocket → frontend
-        ↘ tape-store (C++): consumer of orders.trades → pages/buffer pool/B+ tree (ts,seq) → range queries [→ candles]
+        ↘ tape-store (C++): consumer of market.events → pages/buffer pool/B+ tree (ts,seq) → range queries [→ candles]
 ```
 
 ---
@@ -182,7 +185,7 @@ documentation.
 | **October**     | Closing the exchange          | Gateway: deposit-on-registration, account and book projections, endpoints. Frontend: book, order form, balances, orders with cancel, tape. `just demo`/README/e2e fixed. Golden bytes + JSON pinning (R19). `submitOffer` decision, `rust-core/` off `main` (R20). 15-445: buffer pool / B+ tree (course, outside the budget); 2-page tape-store design doc | 50–70 |
 | **1–15.11**     | JVM freeze                    | JVM platform frozen; `Engine` boundary + layouts (short spec) by 30.11; user documentation (draft); JVM measurement baseline                                                                                                                                                                                                                                   | 15–25 |
 | **15.11–20.12** | Tape-store I                  | Pages + buffer pool + B+ tree (insert, range scan) in fresh C++ after 15-445 training; unit tests. **Gate 20.12: range scan on `(ts, seq)` over tape data passes**                                                                                                                                                                                            | 60–80 |
-| **20.12–15.01** | Tape-store II + checkpoint    | Tape-store: redo-only WAL + recovery + `orders.trades` consumer → **gate 15.01: minimal viable**. Engine checkpointing (R18) with the recovery measurement. Code frozen                                                                                                                                                                                       | 40–60 |
+| **20.12–15.01** | Tape-store II + checkpoint    | Tape-store: redo-only WAL + recovery + `market.events` consumer → **gate 15.01: minimal viable**. Engine checkpointing (R18) with the recovery measurement. Code frozen                                                                                                                                                                                       | 40–60 |
 | **January**     | DST + measurements + text     | DST minimal (R11) + jqwik conservation; campaign: tape-store vs TimescaleDB (ingest, range scan, same data), recovery with/without checkpoint, engine throughput/latency; full text, user and programmer documentation, APD ≥ 7 days before the defense                                                                                                     | 60–90 |
 | **February**    | Defense                       | Demo: live market → kill -9 → recovery from checkpoint (counter) → candles from the tape-store → bars vs Timescale                                                                                                                                                                                                                                             | 15–25 |
 
@@ -304,8 +307,9 @@ context.
 
 1. **Email/meeting with the advisor: scope delta + new title** — before registration.
 2. Contract R17: ~~`OrderAccepted`~~ (done, with `clientOrderId` — ADR-0008),
-   `BalanceChanged`, `OrderResting` (seq from the right counters, codec layouts, tests,
-   golden bytes) → layout freeze.
+   `BalanceChanged`, ~~`OrderResting`~~ (done as `OrderAdded` on the anonymous L3 feed
+   `market.events` — ADR-0010; seq now stamped per stream by the translator — ADR-0009)
+   (codec layouts, tests, golden bytes) → layout freeze.
 3. `rust-core/` off `main` (R20).
 4. Tape-store design doc draft (2 pages); DST scenario list.
 5. Steer C++ course exercises and 15-445 projects "towards" the tape-store where

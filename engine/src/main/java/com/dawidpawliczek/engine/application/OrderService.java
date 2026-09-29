@@ -206,14 +206,15 @@ public final class OrderService {
                 order.isMarket(),
                 order.quantity()));
 
-        for (Matched match : orderBook.submit(order)) {
+        for (Fact fact : orderBook.submit(order)) {
+            facts.add(fact);
+            if (!(fact instanceof Matched match)) continue;
             long buyerId = order.side() == Side.BUY ? match.takerUserId() : match.makerUserId();
             long sellerId = order.side() == Side.BUY ? match.makerUserId() : match.takerUserId();
             ledger.settle(buyerId, sellerId, match.price(), match.quantity());
             if (order.side() == Side.BUY && !order.isMarket() && order.price() > match.price()) {
                 ledger.releaseCash(order.userId(), (order.price() - match.price()) * match.quantity());
             }
-            facts.add(match);
         }
         if (order.isMarket() && order.side() == Side.SELL && order.quantity() > 0) {
             ledger.releaseAsset(order.userId(), order.quantity());

@@ -1,5 +1,7 @@
 package com.dawidpawliczek.contracts.event;
 
-import com.dawidpawliczek.contracts.Trade;
+import com.dawidpawliczek.contracts.Side;
 
-public record TradeEvent(long seq, long timestamp, Trade trade) implements MarketEvent {}
+public record TradeEvent(
+        long seq, long timestamp, long makerOrderId, long takerOrderId, Side takerSide, long price, long quantity)
+        implements MarketEvent {}

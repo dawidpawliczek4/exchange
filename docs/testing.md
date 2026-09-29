@@ -84,7 +84,7 @@ corrupt or incomplete frame, keep everything before it.
 `KafkaContainer`), creates the topics through `Admin`, and drives a real `MatchingRunner`
 with a real journal. Its signature move is simulating a **lost offset commit**: run the
 runner, then `alterConsumerGroupOffsets` back to 0 behind its back, restart the runner on
-the same journal, and assert (by reading all of `orders.trades`) that no duplicate trades
+the same journal, and assert (by reading all of `market.events`) that no duplicate trades
 were published — the WAL watermark test at system level. Trade tests prepend seed
 deposits (`seeds()`); an NSF case asserts the `OrderRejected` lands on `account.events`
 keyed by the user and no trade is published.
@@ -142,8 +142,9 @@ Docker images of our own services are involved. Because the gateway has no depos
 endpoint yet, `seedFunds(userId)` produces `DepositCommand`s straight to
 `orders.commands` with a raw producer — single-partition ordering guarantees they apply
 before the orders. Flow: register over HTTP → JWT → seed → open
-the `/marketdata` WebSocket → post crossing orders → assert the decoded event arrives on
-the socket → poll `GET /marketdata/candles` until the trade's bucket appears (the one
+the `/marketdata` WebSocket → post crossing orders → assert the `orderAdded` and `trade`
+frames arrive on the socket, each with its exact key set (the pin on the public JSON, and
+the check that no user id leaks) → poll `GET /marketdata/candles` until the trade's bucket appears (the one
 place the real-time aggregation path is exercised end to end). `ContainerTestUtils.waitForAssignment` gates the race between listener
 startup and the first order; a bounded `messages.poll(30s)` replaces sleeps. Negative
 path ("cancelled order must not trade") uses a short bounded poll asserting *nothing*
@@ -229,11 +230,11 @@ would leave the store's refs (and `isAuthenticated`) stale, because vueuse only 
   Σ (remaining × limit) over open orders == Σ accepted deposits`, per asset, after every
   operation of a random command sequence — plus no-negative-balance and
   replay-equivalence; the book could get no-crossed-book properties from the same setup.
-- The WebSocket JSON shape (Jackson serialization of `TradeEvent`/`CancelEvent`) is
-  asserted only by decoding it back in `:e2e`. The frontend now consumes it, so the field
-  names *are* a contract and deserve a pinning test — the same goes for the `Candle`
-  rows from `GET /marketdata/candles`, which `CandleHistoryTest` deserializes back into
-  the same Kotlin class, so a rename on the gateway side passes while the chart breaks.
+- The `Candle` rows from `GET /marketdata/candles` have no pinning test:
+  `CandleHistoryTest` deserializes them back into the same Kotlin class, so a rename on
+  the gateway side passes while the chart breaks. (The WebSocket frames are pinned by
+  `TradeFlowE2eTest`, which asserts each frame's exact key set.) Neither is tied to the
+  hand-written TypeScript types in `candles.ts`.
 - The client-side bar rule (`applyTrade`) and the SQL bucket rule are tested separately;
   nothing asserts they agree. A cross-check would replay one trade list through both and
   compare.

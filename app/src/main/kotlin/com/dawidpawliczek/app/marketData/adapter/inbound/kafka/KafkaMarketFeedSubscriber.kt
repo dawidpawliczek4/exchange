@@ -10,7 +10,7 @@ import org.springframework.stereotype.Component
 class KafkaMarketFeedSubscriber(
     private val broadcastMarketData: BroadcastMarketData,
 ) {
-    @KafkaListener(topics = [Topics.TRADES])
+    @KafkaListener(topics = [Topics.MARKET])
     fun onMessage(payload: ByteArray) {
         broadcastMarketData.broadcast(MarketEventCodec.decode(payload))
     }

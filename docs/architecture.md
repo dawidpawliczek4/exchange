@@ -11,9 +11,9 @@ single-writer engine, and durability/recovery. For how to *run* it, see
 gateway (:app) · bot crowd (:agent-crowd)
   → Kafka orders.commands
   → matching-service  [decode → OrderService (WAL → match/ledger) → events]
-  → Kafka orders.trades   (market events) → gateway ┬→ /marketdata WebSocket                ┐
-                                                    └→ trades hypertable (TimescaleDB)      ├→ :frontend
-                                                       → candles_5s → GET /marketdata/candles┘
+  → Kafka market.events   (public L3 feed) → gateway ┬→ /marketdata WebSocket               ┐
+                                                     └→ trades hypertable (TimescaleDB)     ├→ :frontend
+                                                        → candles_5s → GET /marketdata/candles┘
   → Kafka account.events  (private account events, keyed by userId; no consumer yet)
 ```
 
@@ -43,9 +43,9 @@ services depend on `:engine`/`:contracts`; nothing depends on the services.
 
 All Kafka topics carry raw `byte[]` values keyed by `String`; there is no JSON/Avro on
 the wire (a protobuf migration is planned but not done). Root package holds the shared
-types (`Side`, `Trade`, `Asset` (`QUOTE` = cash / `BASE` = the traded
+types (`Side`, `Asset` (`QUOTE` = cash / `BASE` = the traded
 token, 1 byte on the wire), `RejectReason`, `Topics` with `orders.commands` /
-`orders.trades` / `account.events`); the codecs live in per-direction subpackages:
+`market.events` / `account.events`); the codecs live in per-direction subpackages:
 
 **`contracts.command`** — sealed `OrderCommand` (`PlaceOrderCommand`,
 `CancelOrderCommand`, `DepositCommand`) + `CommandCodec` for the `orders.commands` topic.
@@ -61,17 +61,24 @@ Fixed-width, first byte is the type tag:
 the engine rejects a place whose id is already open for that user, and cancels name the
 order by it ([ADR-0008](adr/0008-order-acknowledgements-and-client-order-id.md)).
 
-**`contracts.event`** — sealed `MarketEvent` (`TradeEvent`, `CancelEvent`; both carry
-`seq()` and `timestamp()`) + `MarketEventCodec` for the `orders.trades` topic. 17B header
-`[8B seq][8B timestamp][1B type]`, then the body:
+**`contracts.event`** — sealed `MarketEvent` (`TradeEvent`, `OrderAdded`, `OrderDeleted`;
+all carry `seq()` and `timestamp()`) + `MarketEventCodec` for the `market.events` topic —
+the **public, anonymous market-by-order (L3) feed**
+([ADR-0010](adr/0010-public-feed-is-anonymous-market-by-order.md)): order ids, never user
+ids. 17B header `[8B seq][8B timestamp][1B type]`, then the body (side as in the command
+codec, SELL=0 / BUY=1):
 
-| Event  | Type | Body                                                                       |
-|--------|------|----------------------------------------------------------------------------|
-| trade  | 0    | 48B: makerId, makerUserId, takerId, takerUserId, price, quantity (6 longs) |
-| cancel | 1    | 16B: `[8B userId][8B orderId]` — successful cancels only                   |
+| Event          | Type | Total | Body                                                                   |
+|----------------|------|-------|------------------------------------------------------------------------|
+| `TradeEvent`   | 0    | 50B   | `[8B makerOrderId][8B takerOrderId][1B takerSide][8B price][8B qty]`   |
+| `OrderDeleted` | 1    | 25B   | `[8B orderId]` — successful cancels only                               |
+| `OrderAdded`   | 2    | 42B   | `[8B orderId][1B side][8B price][8B qty]` — the remainder that rested  |
 
-Despite its name, `orders.trades` carries the union of trade *and* cancel events — it is
-the market-event stream, not a trades-only topic.
+`OrderAdded` follows the trades of the same command. A consumer reading from the start
+rebuilds the book with three rules: `OrderAdded` → put, `TradeEvent` → reduce
+`makerOrderId` (drop at 0), `OrderDeleted` → remove. The taker's lifecycle is not
+published (ITCH-style); `takerOrderId` groups a sweep and links it to a later
+`OrderAdded`.
 
 Alongside `MarketEvent` sits the sealed `AccountEvent` (`seq()`, `timestamp()`,
 `userId()`) + `AccountEventCodec` for the `account.events` topic — the **private**
@@ -90,7 +97,7 @@ Every place ends in exactly one `OrderAccepted` (carrying the engine-assigned `o
 or `OrderRejected` (`RejectReason.NSF` for insufficient funds and unpriceable orders,
 `DUPLICATE_CLIENT_ORDER_ID` for an id that is still open). A cancel of an id that is not
 open yields a private `CancelRejected` and nothing on the public feed. Records are keyed
-by `userId` (per-user ordering via the default partitioner), where `orders.trades` uses a
+by `userId` (per-user ordering via the default partitioner), where `market.events` uses a
 constant key; the two topics are not ordered relative to each other, so a client may see
 an order's trades before its `OrderAccepted`.
 `MarketEvent.seq` and `AccountEvent.seq` are output sequence numbers, contiguous per
@@ -108,8 +115,12 @@ lockstep; codec round-trips are covered by `CommandCodecTest` / `MarketEventCode
 Price-time-priority limit order book: two `NavigableMap<Long, Deque<Order>>` (`TreeMap`,
 bids reverse-ordered). `submit(Order)` matches against the opposite side while prices
 cross, returns one `Matched` fact per fill at the resting price (both order ids, both
-user ids, the taker's side), and rests any remainder
-(market orders never rest — the unfilled remainder is dropped). Resting orders are also
+user ids, the taker's side), and rests any remainder, announcing it with a `Rested` fact
+from the very branch that puts it into its level — the book is the only place that
+decides whether an order rests
+([ADR-0010](adr/0010-public-feed-is-anonymous-market-by-order.md)); `submit` returns
+`List<Fact>` in the order things happened (market orders never rest — the unfilled
+remainder is dropped). Resting orders are also
 indexed by `(userId, clientOrderId)`: an order enters the index when it rests and leaves
 it on a full fill or a cancel, which is what `isOpen(userId, clientOrderId)` answers for
 the duplicate check. `cancel(userId, clientOrderId)` looks the order up there and removes
@@ -238,7 +249,7 @@ poll orders.commands (partition 0) → CommandCodec.decode → orderService.subm
 
 The consumer `assign`s partition 0 explicitly (single-partition topic assumption), uses
 manual commits, `auto.offset.reset=earliest`, and an idempotent producer. Before the
-engine is built, `KafkaFeedWatermark` reads the last record of `orders.trades` and of
+engine is built, `KafkaFeedWatermark` reads the last record of `market.events` and of
 `account.events` (partition 0, `seq` from the first 8 header bytes, no decoding) and hands
 the two watermarks to `FeedTranslator`; `OrderService.recover()` emits every fact of the
 journal and the translator drops the events at or below the watermarks (only while
@@ -252,11 +263,12 @@ Adapters: `FileCommandLog` (the WAL — each record framed as
 `[4B length][4B crc32][payload]`; replay stops at the first torn or corrupt frame, which
 makes a partially written tail harmless), `FeedTranslator` and `KafkaEngineOutput`.
 `FeedTranslator` is pure (no Kafka): it maps facts to contract events — `Matched` →
-`TradeEvent`, `Cancelled` → `CancelEvent` on the market stream; `Deposited`,
+`TradeEvent`, `Rested` → `OrderAdded`, `Cancelled` → `OrderDeleted` on the market
+stream; `Deposited`,
 `DepositFailed`, `Accepted`, `Rejected`, `CancelFailed` → the account events — and
 stamps `seq` per stream, contiguously, from its own two counters. `KafkaEngineOutput`
 implements the engine's `EngineOutput`: translate, encode, send market events to
-`orders.trades` (constant key) and account events to `account.events` (keyed by
+`market.events` (constant key) and account events to `account.events` (keyed by
 `userId`), on one producer, so the existing `flush()`-before-commit covers both topics.
 `InMemoryCommandLog` exists for tests.
 
@@ -300,7 +312,7 @@ Package root is `com.dawidpawliczek.app`; source directories under
   `ErrorAttributes` override. Unhandled exceptions become a 500 with no `detail` — the
   message is logged, never returned.
 - **Market data** (`marketData/`, hexagonal like `order/`): two independent consumers of
-  `orders.trades` — one fans out to the `/marketdata` WebSocket, one appends to the
+  `market.events` — one fans out to the `/marketdata` WebSocket, one appends to the
   `trades` hypertable that backs `GET /marketdata/candles`. See below.
 
 ### Market data (`marketData/`)
@@ -309,17 +321,26 @@ Two ports, deliberately asymmetric: `BroadcastMarketData` (inbound, implemented 
 application, called by the Kafka adapter, takes a `MarketEvent`) and
 `MarketDataBroadcaster` (outbound, implemented by the WebSocket adapter, takes an
 already-serialized `String`). Serialization is the application's job, transport is the
-adapter's — the broadcaster knows nothing about `:contracts`.
+adapter's — the broadcaster knows nothing about `:contracts`. The application does not
+hand contract records to Jackson: `MarketFrame.of(event)` maps each event to a
+gateway-owned frame with a `type` discriminator, so the public JSON is explicit; the
+e2e test pins each frame's exact key set on the real WebSocket:
+
+```json
+{"type":"trade","seq":7,"timestamp":…,"makerOrderId":1,"takerOrderId":2,"takerSide":"BUY","price":100,"quantity":5}
+{"type":"orderAdded","seq":8,"timestamp":…,"orderId":3,"side":"SELL","price":101,"quantity":4}
+{"type":"orderDeleted","seq":9,"timestamp":…,"orderId":3}
+```
 
 `WebSocketConfig` declares the single `WebSocketBroadcaster` as a `@Bean`
 (`marketDataBroadcaster`; the class carries no `@Component`) and maps it to `/marketdata`.
 `WebSocketSession.sendMessage` is not thread-safe and the loop has no per-session error
 handling yet — a dead client aborts the rest of the broadcast.
 
-| Consumer                    | Group                                  | Offset reset | Sink                                                                            |
-|-----------------------------|----------------------------------------|--------------|---------------------------------------------------------------------------------|
-| `KafkaMarketFeedSubscriber` | `gateway-${HOSTNAME:uuid}` (ephemeral) | `latest`     | `/marketdata` WebSocket: JSON `TradeEvent` / `CancelEvent`, one frame per event |
-| `KafkaTradeTapeSubscriber`  | `gateway-trades` (stable)              | `earliest`   | `trades` hypertable, one batch insert per poll                                  |
+| Consumer                    | Group                                  | Offset reset | Sink                                                            |
+|-----------------------------|----------------------------------------|--------------|-----------------------------------------------------------------|
+| `KafkaMarketFeedSubscriber` | `gateway-${HOSTNAME:uuid}` (ephemeral) | `latest`     | `/marketdata` WebSocket: one typed JSON frame per market event  |
+| `KafkaTradeTapeSubscriber`  | `gateway-trades` (stable)              | `earliest`   | `trades` hypertable, one batch insert per poll                  |
 
 The two group ids encode the difference in intent. The raw feed is stateless fan-out: a
 fresh instance wants only what happens from now on, so the group is per-instance and
@@ -329,14 +350,15 @@ is stable and `earliest` only applies the first time it runs.
 ### Trades tape and candles ([ADR-0007](adr/0007-candles-from-trades-tape-in-timescaledb.md))
 
 `KafkaTradeTapeSubscriber` is a batch listener: one `poll()` becomes one
-`RecordTrades.record(events)` call, `TradeTapeService` keeps the `TradeEvent`s (cancels
-are not part of the tape) and `JdbcTradeStore` writes them with a single
+`RecordTrades.record(events)` call, `TradeTapeService` keeps the `TradeEvent`s (added and
+deleted orders are not part of the tape) and `JdbcTradeStore` writes them with a single
 `JdbcTemplate.batchUpdate` — `INSERT ... ON CONFLICT DO NOTHING` on the primary key
 `(ts, seq)`. The offset is committed after the listener returns (default `AckMode.BATCH`),
 so a crash between insert and commit redelivers a batch the key already rejects:
 at-least-once delivery plus an idempotent sink is the "exactly-once effect" ADR-0006
 assumes of every projection. `ts` is `event.timestamp` as `TIMESTAMPTZ`; the row also
-carries both order ids and both user ids, so the table is the raw tape for later analysis.
+carries both order ids and the taker's side (`taker_side`, `BUY`/`SELL`) — no user ids,
+the tape is public data — so the table is the raw tape for later analysis.
 
 Candles are not stored, they are the continuous aggregate `candles_5s` in `V1__init.sql`:
 `time_bucket('5 seconds', ts)`, `first(price, seq)` / `last(price, seq)` for open/close,
@@ -475,7 +497,7 @@ lifetime.
 
 The crash window that used to lose events — after WAL `sync()`, before
 `producer.flush()` — is therefore closed on the next start. This rests on each feed
-topic being an ordered prefix of its event stream: constant key on `orders.trades`,
+topic being an ordered prefix of its event stream: constant key on `market.events`,
 `partitions: 1` on both topics, idempotent producer, single publishing thread. Splitting
 either topic into several partitions breaks the watermark read and needs a new ADR. The
 topic being complete does not make it the authority on money: the ledger is

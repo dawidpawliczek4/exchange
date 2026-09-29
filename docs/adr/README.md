@@ -15,6 +15,7 @@ before the log existed.
 | [0007](0007-candles-from-trades-tape-in-timescaledb.md)    | Candles computed by TimescaleDB from a raw trades tape; the gateway stores trades, not aggregates                            | accepted                                                                             |
 | [0008](0008-order-acknowledgements-and-client-order-id.md) | Orders acknowledged privately (`OrderAccepted`/`OrderRejected`) and addressed by a client-chosen id unique among open orders | accepted                                                                             |
 | [0009](0009-engine-emits-facts-wire-is-a-projection.md)    | Engine emits domain facts; the matching-service translates them into wire events and stamps a per-stream `seq`               | accepted                                                                             |
+| [0010](0010-public-feed-is-anonymous-market-by-order.md)   | Public feed `market.events` is an anonymous market-by-order (L3) stream: trades by order id, `OrderAdded`, `OrderDeleted`    | accepted                                                                             |
 
 ## Template
 

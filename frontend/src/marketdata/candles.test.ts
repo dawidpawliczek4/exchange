@@ -27,9 +27,14 @@ function candle(overrides: Partial<CandleHistoryItem> = {}): CandleHistoryItem {
 
 function trade(timestamp: number, price: number): TradeFrame {
   return {
+    type: 'trade',
     seq: 1,
     timestamp,
-    trade: { makerId: 1, makerUserId: 1, takerId: 2, takerUserId: 2, price, quantity: 1 },
+    makerOrderId: 1,
+    takerOrderId: 2,
+    takerSide: 'BUY',
+    price,
+    quantity: 1,
   }
 }
 
@@ -50,9 +55,20 @@ describe('toBar', () => {
 })
 
 describe('isTrade', () => {
-  it('tells a trade frame from a cancel frame on the same socket', () => {
+  it('tells a trade frame from book frames on the same socket by its type', () => {
     expect(isTrade(trade(BUCKET, 1))).toBe(true)
-    expect(isTrade({ seq: 1, timestamp: BUCKET, userId: 1, orderId: 1 })).toBe(false)
+    expect(
+      isTrade({
+        type: 'orderAdded',
+        seq: 2,
+        timestamp: BUCKET,
+        orderId: 1,
+        side: 'SELL',
+        price: 1,
+        quantity: 1,
+      }),
+    ).toBe(false)
+    expect(isTrade({ type: 'orderDeleted', seq: 3, timestamp: BUCKET, orderId: 1 })).toBe(false)
   })
 })
 

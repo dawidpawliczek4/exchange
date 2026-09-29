@@ -11,7 +11,7 @@ class KafkaTradeTapeSubscriber(
     private val recordTrades: RecordTrades,
 ) {
     @KafkaListener(
-        topics = [Topics.TRADES],
+        topics = [Topics.MARKET],
         groupId = "gateway-trades",
         batch = "true",
         properties = ["auto.offset.reset=earliest"],

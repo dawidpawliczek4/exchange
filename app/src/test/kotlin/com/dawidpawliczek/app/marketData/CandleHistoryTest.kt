@@ -3,7 +3,7 @@ package com.dawidpawliczek.app.marketData
 import com.dawidpawliczek.app.TestcontainersConfiguration
 import com.dawidpawliczek.app.marketData.application.model.Candle
 import com.dawidpawliczek.app.marketData.application.port.inbound.RecordTrades
-import com.dawidpawliczek.contracts.Trade
+import com.dawidpawliczek.contracts.Side
 import com.dawidpawliczek.contracts.event.TradeEvent
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -118,5 +118,5 @@ class CandleHistoryTest {
         at: Long,
         price: Long,
         quantity: Long,
-    ) = TradeEvent(seq, at, Trade(seq, 1, seq + 100, 2, price, quantity))
+    ) = TradeEvent(seq, at, seq, seq + 100, Side.BUY, price, quantity)
 }
