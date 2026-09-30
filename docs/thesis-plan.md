@@ -157,6 +157,11 @@ Numbering R1–R16 from rev. 2 is kept; struck decisions are marked. New from R1
 - Second native core with golden replay (rev. 2 R5–R9), perp/margin, LLM,
   manipulation, replication/failover, Disruptor, treasury (L7), transfer model in the
   ledger (L1 variant B), full DST fuzzer, concurrency/MVCC/delete in the tape-store.
+- Candidate to build after DST if time allows (ADR-0012): type-level reservations —
+  `reserve` returns a `Reservation` holding the wallet, the `Order` carries it,
+  `release`/`settle` take it, so a release without a reservation does not compile — with
+  an explicit `reserved` field, `BalanceChanged(available, reserved)` and a
+  `reserved >= 0` assertion. Costs a hot-path refactor and a re-benchmark.
 
 ---
 
@@ -308,8 +313,8 @@ context.
 1. **Email/meeting with the advisor: scope delta + new title** — before registration.
 2. Contract R17: ~~`OrderAccepted`~~ (done, with `clientOrderId` — ADR-0008; now the
    whole order, plus private `OrderFilled` / `OrderCancelled` and deposit quantities —
-   ADR-0011),
-   `BalanceChanged`, ~~`OrderResting`~~ (done as `OrderAdded` on the anonymous L3 feed
+   ADR-0011), ~~`BalanceChanged`~~ (done, available balance per asset per command, with
+   `OrderExpired` and `INVALID_ORDER` — ADR-0012), ~~`OrderResting`~~ (done as `OrderAdded` on the anonymous L3 feed
    `market.events` — ADR-0010; seq now stamped per stream by the translator — ADR-0009)
    (codec layouts, tests, golden bytes) → layout freeze.
 3. `rust-core/` off `main` (R20).

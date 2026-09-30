@@ -11,10 +11,12 @@ import com.dawidpawliczek.contracts.command.DepositCommand;
 import com.dawidpawliczek.contracts.command.OrderCommand;
 import com.dawidpawliczek.contracts.command.PlaceOrderCommand;
 import com.dawidpawliczek.engine.fact.Accepted;
+import com.dawidpawliczek.engine.fact.BalanceChanged;
 import com.dawidpawliczek.engine.fact.CancelFailed;
 import com.dawidpawliczek.engine.fact.Cancelled;
 import com.dawidpawliczek.engine.fact.DepositFailed;
 import com.dawidpawliczek.engine.fact.Deposited;
+import com.dawidpawliczek.engine.fact.Expired;
 import com.dawidpawliczek.engine.fact.Fact;
 import com.dawidpawliczek.engine.fact.Matched;
 import com.dawidpawliczek.engine.fact.RejectReason;
@@ -50,8 +52,14 @@ class OrderServiceTest {
             return out;
         }
 
-        List<Fact> drain() {
+        List<Fact> drainAll() {
             return drainEmitted().stream().flatMap(e -> e.facts().stream()).toList();
+        }
+
+        List<Fact> drain() {
+            return drainAll().stream()
+                    .filter(fact -> !(fact instanceof BalanceChanged))
+                    .toList();
         }
     }
 
@@ -324,6 +332,183 @@ class OrderServiceTest {
         assertEquals(7, accepted.userId());
         assertEquals(1, accepted.orderId());
         assertTrue(accepted.market());
+        service.close();
+    }
+
+    @Test
+    void invalidOrdersAreRejectedAsInvalidNotNsf() throws InterruptedException {
+        var output = new RecordingOutput();
+        var service = new OrderService(new RecordingCommandLog(), output);
+        seed(service, 0, 7);
+        output.drain();
+
+        submit(service, new PlaceOrderCommand(7, 1, Side.BUY, 100, false, 0), 10);
+        submit(service, new PlaceOrderCommand(7, 2, Side.SELL, 100, false, -3), 11);
+        submit(service, new PlaceOrderCommand(7, 3, Side.BUY, 0, false, 5), 12);
+        submit(service, new PlaceOrderCommand(7, 4, Side.BUY, Long.MAX_VALUE / 2, false, 3), 13);
+        submit(service, new PlaceOrderCommand(7, 5, Side.SELL, 0, true, 0), 14);
+
+        assertEquals(
+                List.of(
+                        new Rejected(7, 1, RejectReason.INVALID_ORDER),
+                        new Rejected(7, 2, RejectReason.INVALID_ORDER),
+                        new Rejected(7, 3, RejectReason.INVALID_ORDER),
+                        new Rejected(7, 4, RejectReason.INVALID_ORDER),
+                        new Rejected(7, 5, RejectReason.INVALID_ORDER)),
+                output.drainAll());
+        assertEquals(SEED, service.ledger().cashOf(7));
+        assertEquals(SEED, service.ledger().assetOf(7));
+        service.close();
+    }
+
+    @Test
+    void invalidIsCheckedBeforeDuplicate() throws InterruptedException {
+        var output = new RecordingOutput();
+        var service = new OrderService(new RecordingCommandLog(), output);
+        seed(service, 0, 9);
+        submit(service, buy(9, 100, 5, 1), 10);
+        output.drain();
+
+        submit(service, buy(9, 100, 0, 1), 11);
+
+        assertEquals(List.of(new Rejected(9, 1, RejectReason.INVALID_ORDER)), output.drainAll());
+        service.close();
+    }
+
+    @Test
+    void marketBuyIntoEmptyAsksByAWalletlessUserIsAcceptedAndExpiresWhole() throws InterruptedException {
+        var output = new RecordingOutput();
+        var service = new OrderService(new RecordingCommandLog(), output);
+
+        submit(service, new PlaceOrderCommand(5, 1, Side.BUY, 0, true, 8), 0);
+
+        assertEquals(
+                List.of(new Accepted(0, 5, 1, Side.BUY, 0, true, 8), new Expired(0, 5, 1, Side.BUY, 8)),
+                output.drainAll());
+        service.close();
+    }
+
+    @Test
+    void depositIsFollowedByTheNewBalance() throws InterruptedException {
+        var output = new RecordingOutput();
+        var service = new OrderService(new RecordingCommandLog(), output);
+
+        submit(service, new DepositCommand(7, Asset.QUOTE, 100), 0);
+        submit(service, new DepositCommand(7, Asset.QUOTE, 50), 1);
+        submit(service, new DepositCommand(7, Asset.BASE, 0), 2);
+
+        assertEquals(
+                List.of(
+                        new Deposited(7, Asset.QUOTE, 100),
+                        new BalanceChanged(7, Asset.QUOTE, 100),
+                        new Deposited(7, Asset.QUOTE, 50),
+                        new BalanceChanged(7, Asset.QUOTE, 150),
+                        new DepositFailed(7, Asset.BASE, 0)),
+                output.drainAll());
+        service.close();
+    }
+
+    @Test
+    void restingLimitReportsTheReservedBalance() throws InterruptedException {
+        var output = new RecordingOutput();
+        var service = new OrderService(new RecordingCommandLog(), output);
+        seed(service, 0, 9);
+        output.drain();
+
+        submit(service, buy(9, 100, 5, 1), 10);
+
+        assertEquals(
+                List.of(
+                        new Accepted(0, 9, 1, Side.BUY, 100, false, 5),
+                        new Rested(0, 9, 1, Side.BUY, 100, 5),
+                        new BalanceChanged(9, Asset.QUOTE, SEED - 500)),
+                output.drainAll());
+        service.close();
+    }
+
+    @Test
+    void tradeReportsEachTouchedBalanceOnceAfterAllOtherFacts() throws InterruptedException {
+        var output = new RecordingOutput();
+        var service = new OrderService(new RecordingCommandLog(), output);
+        seed(service, 0, 7, 9);
+        submit(service, sell(7, 100, 5), 10);
+        output.drain();
+
+        submit(service, buy(9, 105, 5), 11);
+
+        var facts = output.drainAll();
+        assertEquals(
+                List.of(
+                        new BalanceChanged(9, Asset.QUOTE, SEED - 500),
+                        new BalanceChanged(9, Asset.BASE, SEED + 5),
+                        new BalanceChanged(7, Asset.QUOTE, SEED + 500)),
+                facts.subList(facts.size() - 3, facts.size()));
+        assertEquals(3, only(BalanceChanged.class, facts).size());
+        service.close();
+    }
+
+    @Test
+    void marketSellRemainderExpiresAndIsReleased() throws InterruptedException {
+        var output = new RecordingOutput();
+        var service = new OrderService(new RecordingCommandLog(), output);
+        seed(service, 0, 7, 9);
+        submit(service, buy(9, 100, 5), 10);
+        output.drain();
+
+        submit(service, new PlaceOrderCommand(7, 55, Side.SELL, 0, true, 8), 11);
+
+        var facts = output.drainAll();
+        assertEquals(List.of(new Expired(1, 7, 55, Side.SELL, 3)), only(Expired.class, facts));
+        assertEquals(
+                List.of(
+                        new BalanceChanged(7, Asset.BASE, SEED - 5),
+                        new BalanceChanged(9, Asset.BASE, SEED + 5),
+                        new BalanceChanged(7, Asset.QUOTE, SEED + 500)),
+                only(BalanceChanged.class, facts));
+        service.close();
+    }
+
+    @Test
+    void cancelReportsTheReleasedBalance() throws InterruptedException {
+        var output = new RecordingOutput();
+        var service = new OrderService(new RecordingCommandLog(), output);
+        seed(service, 0, 9);
+        submit(service, buy(9, 100, 5, 1), 10);
+        output.drain();
+
+        submit(service, new CancelOrderCommand(9, 1), 11);
+
+        assertEquals(
+                List.of(new Cancelled(0, 9, 1, Side.BUY, 100, 5), new BalanceChanged(9, Asset.QUOTE, SEED)),
+                output.drainAll());
+        service.close();
+    }
+
+    @Test
+    void selfTradeReportsBothBalancesOfOneUser() throws InterruptedException {
+        var output = new RecordingOutput();
+        var service = new OrderService(new RecordingCommandLog(), output);
+        seed(service, 0, 7);
+        submit(service, sell(7, 100, 5), 10);
+        output.drain();
+
+        submit(service, buy(7, 100, 5), 11);
+
+        assertEquals(
+                List.of(new BalanceChanged(7, Asset.QUOTE, SEED), new BalanceChanged(7, Asset.BASE, SEED)),
+                only(BalanceChanged.class, output.drainAll()));
+        service.close();
+    }
+
+    @Test
+    void rejectionsAndFailedCancelsReportNoBalance() throws InterruptedException {
+        var output = new RecordingOutput();
+        var service = new OrderService(new RecordingCommandLog(), output);
+
+        submit(service, buy(5, 100, 5, 77), 0);
+        submit(service, new CancelOrderCommand(5, 77), 1);
+
+        assertEquals(List.of(new Rejected(5, 77, RejectReason.NSF), new CancelFailed(5, 77)), output.drainAll());
         service.close();
     }
 

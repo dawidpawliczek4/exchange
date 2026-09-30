@@ -22,6 +22,15 @@ Scope: **spot MVP** — margin, liquidations, and the backstop arrive with the p
 > domain facts and the matching-service translates them into account events and stamps
 > their `seq`; the event types and "the ledger stamps `seq`" below describe the original
 > design, not the code.
+>
+> **Update (2026-09-30):** LED-4's events exist
+> ([ADR-0012](adr/0012-market-orders-expire-and-balances-are-published.md)):
+> `BalanceChanged(userId, asset, balance)` carries the **available** balance only (no
+> `reserved`, consistent with deviation 2), one per touched `(userId, asset)` per command,
+> collected through a `TouchedBalances` argument on every mutating ledger method. A
+> missing wallet is balance 0; `release`/`settle` on a missing wallet fail loud. The
+> market remainder dropped in L4 is now announced as `OrderExpired`. The gateway
+> projection is still open.
 
 ---
 

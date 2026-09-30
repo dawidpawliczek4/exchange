@@ -27,15 +27,19 @@ picking fields out. With explicit order ids the expected list is exact. `LedgerT
 covers the deposit boundaries (zero, negative, and balance overflow all return `false`
 with the balance untouched) plus the
 reserve/release/settle mechanics in isolation: reserve failures leave state unchanged,
-settle credits only the receiving legs, a self-trade nets to the starting point.
+settle credits only the receiving legs, a self-trade nets to the starting point, a zero
+reservation succeeds without a wallet, release/settle without a wallet throw, and the
+`TouchedBalances` collector records each balance once in first-touch order.
 
 ### Engine service — behavioral probing, hand-written doubles
 
 `OrderServiceTest` runs the real single-writer thread against test doubles:
 `RecordingCommandLog` (in-memory `CommandLog` that records appends, supports `size()`
 and `copy()`) and a `RecordingOutput` (`EngineOutput` that keeps every
-`emit(timestamp, facts)` call; `drain()` returns-and-clears the facts, `drainEmitted()`
-the per-command envelopes with their timestamps). The futures are
+`emit(timestamp, facts)` call; `drainAll()` returns-and-clears the facts, `drain()` the
+same without `BalanceChanged` — so order and trade tests stay about orders and trades
+while balance scenarios assert `drainAll()` — and `drainEmitted()` the per-command
+envelopes with their timestamps). The futures are
 `CompletableFuture<Void>` — pure completion barriers — so all assertions read the facts,
 i.e. the same channel production uses. `seq`, watermarks and the fact → event mapping
 are not the engine's concern ([ADR-0009](adr/0009-engine-emits-facts-wire-is-a-projection.md));
@@ -88,7 +92,8 @@ the same journal, and assert (by reading all of `market.events`) that no duplica
 were published — the WAL watermark test at system level. Trade tests prepend seed
 deposits (`seeds()`); an NSF case asserts the `OrderRejected` lands on `account.events`
 keyed by the user and no trade is published, and a crossing pair asserts each party gets
-its own `OrderFilled` (maker first) keyed by its `userId`.
+its own `OrderFilled` (maker first) and then the touched `BalanceChanged`s, keyed by
+each `userId`.
 
 The second crash it simulates is the one ADR-0006 closes — **WAL synced, producer never
 flushed**: after a first runner has published normally, the test opens an `OrderService`

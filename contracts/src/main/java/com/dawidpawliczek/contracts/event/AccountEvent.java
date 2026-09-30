@@ -7,7 +7,9 @@ public sealed interface AccountEvent
                 OrderAccepted,
                 CancelRejected,
                 OrderFilled,
-                OrderCancelled {
+                OrderCancelled,
+                OrderExpired,
+                BalanceChanged {
     long userId();
 
     long seq();

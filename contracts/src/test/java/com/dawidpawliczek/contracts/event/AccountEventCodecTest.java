@@ -72,6 +72,24 @@ class AccountEventCodecTest {
     }
 
     @Test
+    void invalidOrderRejectionRoundTrip() {
+        var event = new OrderRejected(17, 1_700_000_000_010L, 42, 1003, RejectReason.INVALID_ORDER);
+        assertEquals(event, AccountEventCodec.decode(AccountEventCodec.encode(event)));
+    }
+
+    @Test
+    void orderExpiredRoundTrip() {
+        var event = new OrderExpired(18, 1_700_000_000_011L, 42, 1004, 9, 6);
+        assertEquals(event, AccountEventCodec.decode(AccountEventCodec.encode(event)));
+    }
+
+    @Test
+    void balanceChangedRoundTrip() {
+        var event = new BalanceChanged(19, 1_700_000_000_012L, 42, Asset.BASE, 995);
+        assertEquals(event, AccountEventCodec.decode(AccountEventCodec.encode(event)));
+    }
+
+    @Test
     void sizesArePerType() {
         assertEquals(34, AccountEventCodec.encode(new DepositAccepted(1, 0, 42, Asset.QUOTE, 1)).length);
         assertEquals(34, AccountEventCodec.encode(new DepositRejected(1, 0, 42, Asset.BASE, 1)).length);
@@ -81,6 +99,8 @@ class AccountEventCodecTest {
         assertEquals(
                 59, AccountEventCodec.encode(new OrderFilled(1, 0, 42, 1, 2, Side.BUY, Liquidity.TAKER, 1, 1)).length);
         assertEquals(49, AccountEventCodec.encode(new OrderCancelled(1, 0, 42, 1, 2, 1)).length);
+        assertEquals(49, AccountEventCodec.encode(new OrderExpired(1, 0, 42, 1, 2, 1)).length);
+        assertEquals(34, AccountEventCodec.encode(new BalanceChanged(1, 0, 42, Asset.QUOTE, 1)).length);
     }
 
     @Test

@@ -4,6 +4,7 @@ import com.dawidpawliczek.contracts.Asset
 import com.dawidpawliczek.contracts.Liquidity
 import com.dawidpawliczek.contracts.RejectReason
 import com.dawidpawliczek.contracts.Side
+import com.dawidpawliczek.contracts.event.BalanceChanged
 import com.dawidpawliczek.contracts.event.CancelRejected
 import com.dawidpawliczek.contracts.event.DepositAccepted
 import com.dawidpawliczek.contracts.event.DepositRejected
@@ -11,6 +12,7 @@ import com.dawidpawliczek.contracts.event.OrderAccepted
 import com.dawidpawliczek.contracts.event.OrderAdded
 import com.dawidpawliczek.contracts.event.OrderCancelled
 import com.dawidpawliczek.contracts.event.OrderDeleted
+import com.dawidpawliczek.contracts.event.OrderExpired
 import com.dawidpawliczek.contracts.event.OrderFilled
 import com.dawidpawliczek.contracts.event.OrderRejected
 import com.dawidpawliczek.contracts.event.TradeEvent
@@ -19,12 +21,14 @@ import com.dawidpawliczek.engine.fact.CancelFailed
 import com.dawidpawliczek.engine.fact.Cancelled
 import com.dawidpawliczek.engine.fact.DepositFailed
 import com.dawidpawliczek.engine.fact.Deposited
+import com.dawidpawliczek.engine.fact.Expired
 import com.dawidpawliczek.engine.fact.Matched
 import com.dawidpawliczek.engine.fact.Rejected
 import com.dawidpawliczek.engine.fact.Rested
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import com.dawidpawliczek.engine.fact.BalanceChanged as BalanceChangedFact
 import com.dawidpawliczek.engine.fact.RejectReason as EngineRejectReason
 
 class FeedTranslatorTest {
@@ -95,13 +99,18 @@ class FeedTranslatorTest {
         val translated =
             FeedTranslator(0, 0).translate(
                 ts,
-                listOf(Rejected(5, 77, EngineRejectReason.NSF), Rejected(5, 78, EngineRejectReason.DUPLICATE_CLIENT_ORDER_ID)),
+                listOf(
+                    Rejected(5, 77, EngineRejectReason.NSF),
+                    Rejected(5, 78, EngineRejectReason.DUPLICATE_CLIENT_ORDER_ID),
+                    Rejected(5, 79, EngineRejectReason.INVALID_ORDER),
+                ),
             )
 
         assertEquals(
             listOf(
                 OrderRejected(1, ts, 5, 77, RejectReason.NSF),
                 OrderRejected(2, ts, 5, 78, RejectReason.DUPLICATE_CLIENT_ORDER_ID),
+                OrderRejected(3, ts, 5, 79, RejectReason.INVALID_ORDER),
             ),
             translated.account,
         )
@@ -185,6 +194,33 @@ class FeedTranslatorTest {
         assertEquals(
             listOf(TradeEvent(1, ts, 1, 3, Side.BUY, 100, 5), OrderAdded(2, ts, 3, Side.BUY, 101, 3)),
             translated.market,
+        )
+    }
+
+    @Test
+    fun expiredRemainderAndBalancesArePrivate() {
+        val translated =
+            FeedTranslator(0, 0).translate(
+                ts,
+                listOf(
+                    Accepted(3, 9, 42, Side.SELL, 0, true, 8),
+                    Matched(1, 7, 11, 3, 9, 42, Side.SELL, 100, 5),
+                    Expired(3, 9, 42, Side.SELL, 3),
+                    BalanceChangedFact(9, Asset.BASE, 995),
+                    BalanceChangedFact(7, Asset.BASE, 1005),
+                    BalanceChangedFact(9, Asset.QUOTE, 1500),
+                ),
+            )
+
+        assertEquals(listOf(TradeEvent(1, ts, 1, 3, Side.SELL, 100, 5)), translated.market)
+        assertEquals(
+            listOf(
+                OrderExpired(4, ts, 9, 42, 3, 3),
+                BalanceChanged(5, ts, 9, Asset.BASE, 995),
+                BalanceChanged(6, ts, 7, Asset.BASE, 1005),
+                BalanceChanged(7, ts, 9, Asset.QUOTE, 1500),
+            ),
+            translated.account.drop(3),
         )
     }
 }

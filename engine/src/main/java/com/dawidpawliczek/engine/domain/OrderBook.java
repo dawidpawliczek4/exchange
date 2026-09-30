@@ -1,6 +1,7 @@
 package com.dawidpawliczek.engine.domain;
 
 import com.dawidpawliczek.contracts.Side;
+import com.dawidpawliczek.engine.fact.Expired;
 import com.dawidpawliczek.engine.fact.Fact;
 import com.dawidpawliczek.engine.fact.Matched;
 import com.dawidpawliczek.engine.fact.Rested;
@@ -98,6 +99,9 @@ public final class OrderBook {
                     incoming.side(),
                     incoming.price(),
                     incoming.quantity()));
+        } else if (incoming.quantity() > 0) {
+            facts.add(new Expired(
+                    incoming.id(), incoming.userId(), incoming.clientOrderId(), incoming.side(), incoming.quantity()));
         }
 
         return facts;

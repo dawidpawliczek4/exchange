@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.dawidpawliczek.contracts.Side;
 import com.dawidpawliczek.engine.domain.Order;
 import com.dawidpawliczek.engine.domain.OrderBook;
+import com.dawidpawliczek.engine.fact.Expired;
 import com.dawidpawliczek.engine.fact.Matched;
 import com.dawidpawliczek.engine.fact.Rested;
 import java.util.List;
@@ -73,28 +74,38 @@ public class OrderBookTest {
     }
 
     @Test
-    void marketBuyRemainderDoesNotRest() {
+    void marketBuyRemainderExpiresInsteadOfResting() {
         var ob = new OrderBook();
         ob.submit(new Order(1, 10, 1, Side.SELL, 100, false, 5));
 
-        var trades = ob.submit(new Order(2, 30, 2, Side.BUY, 0, true, 8));
-        assertEquals(List.of(new Matched(1, 10, 1, 2, 30, 2, Side.BUY, 100, 5)), trades);
+        var facts = ob.submit(new Order(2, 30, 2, Side.BUY, 0, true, 8));
+        assertEquals(
+                List.of(new Matched(1, 10, 1, 2, 30, 2, Side.BUY, 100, 5), new Expired(2, 30, 2, Side.BUY, 3)), facts);
 
         assertEquals(
                 List.of(new Rested(3, 40, 3, Side.SELL, 1, 1)), ob.submit(new Order(3, 40, 3, Side.SELL, 1, false, 1)));
     }
 
     @Test
-    void marketSellRemainderDoesNotRest() {
+    void marketSellRemainderExpiresInsteadOfResting() {
         var ob = new OrderBook();
         ob.submit(new Order(1, 10, 1, Side.BUY, 100, false, 5));
 
-        var trades = ob.submit(new Order(2, 30, 2, Side.SELL, 0, true, 8));
-        assertEquals(List.of(new Matched(1, 10, 1, 2, 30, 2, Side.SELL, 100, 5)), trades);
+        var facts = ob.submit(new Order(2, 30, 2, Side.SELL, 0, true, 8));
+        assertEquals(
+                List.of(new Matched(1, 10, 1, 2, 30, 2, Side.SELL, 100, 5), new Expired(2, 30, 2, Side.SELL, 3)),
+                facts);
 
         assertEquals(
                 List.of(new Rested(3, 40, 3, Side.BUY, Long.MAX_VALUE, 1)),
                 ob.submit(new Order(3, 40, 3, Side.BUY, Long.MAX_VALUE, false, 1)));
+    }
+
+    @Test
+    void marketOrderIntoAnEmptySideExpiresWhole() {
+        var ob = new OrderBook();
+
+        assertEquals(List.of(new Expired(1, 30, 1, Side.BUY, 8)), ob.submit(new Order(1, 30, 1, Side.BUY, 0, true, 8)));
     }
 
     @Test

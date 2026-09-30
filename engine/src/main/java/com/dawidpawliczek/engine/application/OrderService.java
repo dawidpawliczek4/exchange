@@ -9,11 +9,14 @@ import com.dawidpawliczek.contracts.command.PlaceOrderCommand;
 import com.dawidpawliczek.engine.domain.Ledger;
 import com.dawidpawliczek.engine.domain.Order;
 import com.dawidpawliczek.engine.domain.OrderBook;
+import com.dawidpawliczek.engine.domain.TouchedBalances;
 import com.dawidpawliczek.engine.fact.Accepted;
+import com.dawidpawliczek.engine.fact.BalanceChanged;
 import com.dawidpawliczek.engine.fact.CancelFailed;
 import com.dawidpawliczek.engine.fact.Cancelled;
 import com.dawidpawliczek.engine.fact.DepositFailed;
 import com.dawidpawliczek.engine.fact.Deposited;
+import com.dawidpawliczek.engine.fact.Expired;
 import com.dawidpawliczek.engine.fact.Fact;
 import com.dawidpawliczek.engine.fact.Matched;
 import com.dawidpawliczek.engine.fact.RejectReason;
@@ -179,19 +182,21 @@ public final class OrderService {
     }
 
     private List<Fact> applyPlace(Order order) {
+        if (isInvalid(order)) {
+            return rejected(order, RejectReason.INVALID_ORDER);
+        }
         if (orderBook.isOpen(order.userId(), order.clientOrderId())) {
             return rejected(order, RejectReason.DUPLICATE_CLIENT_ORDER_ID);
         }
+        var touched = new TouchedBalances();
         boolean reserved;
-        if (order.quantity() <= 0 || (!order.isMarket() && order.price() <= 0)) {
-            reserved = false;
-        } else if (order.side() == Side.BUY) {
+        if (order.side() == Side.BUY) {
             long cost = order.isMarket()
                     ? orderBook.calculateMarketOrderValue(order.quantity())
-                    : limitCost(order.price(), order.quantity());
-            reserved = cost >= 0 && ledger.reserveCash(order.userId(), cost);
+                    : order.price() * order.quantity();
+            reserved = cost >= 0 && ledger.reserveCash(order.userId(), cost, touched);
         } else {
-            reserved = ledger.reserveAsset(order.userId(), order.quantity());
+            reserved = ledger.reserveAsset(order.userId(), order.quantity(), touched);
         }
         if (!reserved) {
             return rejected(order, RejectReason.NSF);
@@ -208,16 +213,33 @@ public final class OrderService {
 
         for (Fact fact : orderBook.submit(order)) {
             facts.add(fact);
-            if (!(fact instanceof Matched match)) continue;
-            long buyerId = order.side() == Side.BUY ? match.takerUserId() : match.makerUserId();
-            long sellerId = order.side() == Side.BUY ? match.makerUserId() : match.takerUserId();
-            ledger.settle(buyerId, sellerId, match.price(), match.quantity());
-            if (order.side() == Side.BUY && !order.isMarket() && order.price() > match.price()) {
-                ledger.releaseCash(order.userId(), (order.price() - match.price()) * match.quantity());
+            switch (fact) {
+                case Matched match -> {
+                    long buyerId = order.side() == Side.BUY ? match.takerUserId() : match.makerUserId();
+                    long sellerId = order.side() == Side.BUY ? match.makerUserId() : match.takerUserId();
+                    ledger.settle(buyerId, sellerId, match.price(), match.quantity(), touched);
+                    if (order.side() == Side.BUY && !order.isMarket() && order.price() > match.price()) {
+                        ledger.releaseCash(order.userId(), (order.price() - match.price()) * match.quantity(), touched);
+                    }
+                }
+                case Expired expired
+                when expired.side() == Side.SELL ->
+                    ledger.releaseAsset(expired.userId(), expired.remainingQuantity(), touched);
+                default -> {}
             }
         }
-        if (order.isMarket() && order.side() == Side.SELL && order.quantity() > 0) {
-            ledger.releaseAsset(order.userId(), order.quantity());
+        return withBalances(facts, touched);
+    }
+
+    private static boolean isInvalid(Order order) {
+        if (order.quantity() <= 0) return true;
+        if (order.isMarket()) return false;
+        return order.price() <= 0 || limitCost(order.price(), order.quantity()) < 0;
+    }
+
+    private List<Fact> withBalances(List<Fact> facts, TouchedBalances touched) {
+        for (var t : touched.list()) {
+            facts.add(new BalanceChanged(t.userId(), t.asset(), ledger.balanceOf(t.userId(), t.asset())));
         }
         return facts;
     }
@@ -231,24 +253,31 @@ public final class OrderService {
         if (cancelled == null) {
             return List.of(new CancelFailed(userId, clientOrderId));
         }
+        var touched = new TouchedBalances();
         if (cancelled.side() == Side.BUY) {
-            ledger.releaseCash(cancelled.userId(), cancelled.price() * cancelled.quantity());
+            ledger.releaseCash(cancelled.userId(), cancelled.price() * cancelled.quantity(), touched);
         } else {
-            ledger.releaseAsset(cancelled.userId(), cancelled.quantity());
+            ledger.releaseAsset(cancelled.userId(), cancelled.quantity(), touched);
         }
-        return List.of(new Cancelled(
+        List<Fact> facts = new ArrayList<>();
+        facts.add(new Cancelled(
                 cancelled.id(),
                 cancelled.userId(),
                 cancelled.clientOrderId(),
                 cancelled.side(),
                 cancelled.price(),
                 cancelled.quantity()));
+        return withBalances(facts, touched);
     }
 
     private List<Fact> applyDeposit(long userId, Asset asset, long quantity) {
-        return ledger.deposit(userId, asset, quantity)
-                ? List.of(new Deposited(userId, asset, quantity))
-                : List.of(new DepositFailed(userId, asset, quantity));
+        var touched = new TouchedBalances();
+        if (!ledger.deposit(userId, asset, quantity, touched)) {
+            return List.of(new DepositFailed(userId, asset, quantity));
+        }
+        List<Fact> facts = new ArrayList<>();
+        facts.add(new Deposited(userId, asset, quantity));
+        return withBalances(facts, touched);
     }
 
     private static long limitCost(long price, long quantity) {

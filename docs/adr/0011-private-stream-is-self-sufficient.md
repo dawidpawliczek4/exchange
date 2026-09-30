@@ -64,7 +64,8 @@ existing facts through `FeedTranslator`.
   can detect a lost event. A per-user client gets snapshot plus updates from that
   projection, never the raw topic.
 - The account stream grows: every trade adds two private events next to its public one.
-- Still missing, for engine reasons (step C2):
+- Still missing, for engine reasons (step C2, since closed by
+  [ADR-0012](0012-market-orders-expire-and-balances-are-published.md)):
   - the lost remainder of a market order. Until then, the owner infers it from its own
     `OrderAccepted(market = true)`;
   - a distinct reason for invalid orders, which are reported as `NSF` today;

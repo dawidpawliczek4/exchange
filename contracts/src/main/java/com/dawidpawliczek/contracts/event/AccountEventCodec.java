@@ -20,6 +20,8 @@ public final class AccountEventCodec {
     // order filled     (type 5, 59B): [header][8B userId][8B clientOrderId][8B orderId]
     //                                 [1B side][1B liquidity][8B price][8B qty]
     // order cancelled  (type 6, 49B): [header][8B userId][8B clientOrderId][8B orderId][8B cancelledQty]
+    // order expired    (type 7, 49B): [header][8B userId][8B clientOrderId][8B orderId][8B expiredQty]
+    // balance changed  (type 8, 34B): [header][8B userId][1B asset][8B balance]
     private static final int HEADER_SIZE = 8 + 8 + 1;
     private static final int DEPOSIT_BODY_SIZE = 8 + 1 + 8;
     private static final int ORDER_REJECTED_BODY_SIZE = 8 + 8 + 1;
@@ -27,6 +29,8 @@ public final class AccountEventCodec {
     private static final int CANCEL_REJECTED_BODY_SIZE = 8 + 8;
     private static final int ORDER_FILLED_BODY_SIZE = 8 + 8 + 8 + 1 + 1 + 8 + 8;
     private static final int ORDER_CANCELLED_BODY_SIZE = 8 + 8 + 8 + 8;
+    private static final int ORDER_EXPIRED_BODY_SIZE = 8 + 8 + 8 + 8;
+    private static final int BALANCE_CHANGED_BODY_SIZE = 8 + 1 + 8;
     private static final byte TYPE_DEPOSIT_ACCEPTED = 0;
     private static final byte TYPE_DEPOSIT_REJECTED = 1;
     private static final byte TYPE_ORDER_REJECTED = 2;
@@ -34,6 +38,8 @@ public final class AccountEventCodec {
     private static final byte TYPE_CANCEL_REJECTED = 4;
     private static final byte TYPE_ORDER_FILLED = 5;
     private static final byte TYPE_ORDER_CANCELLED = 6;
+    private static final byte TYPE_ORDER_EXPIRED = 7;
+    private static final byte TYPE_BALANCE_CHANGED = 8;
 
     public static byte[] encode(AccountEvent event) {
         ByteBuffer b = ByteBuffer.allocate(HEADER_SIZE + bodySize(event));
@@ -90,6 +96,19 @@ public final class AccountEventCodec {
                 b.putLong(c.orderId());
                 b.putLong(c.cancelledQuantity());
             }
+            case OrderExpired e -> {
+                b.put(TYPE_ORDER_EXPIRED);
+                b.putLong(e.userId());
+                b.putLong(e.clientOrderId());
+                b.putLong(e.orderId());
+                b.putLong(e.expiredQuantity());
+            }
+            case BalanceChanged c -> {
+                b.put(TYPE_BALANCE_CHANGED);
+                b.putLong(c.userId());
+                b.put(assetByte(c.asset()));
+                b.putLong(c.balance());
+            }
         }
         return b.array();
     }
@@ -129,6 +148,9 @@ public final class AccountEventCodec {
                         b.getLong());
             case TYPE_ORDER_CANCELLED ->
                 new OrderCancelled(seq, timestamp, b.getLong(), b.getLong(), b.getLong(), b.getLong());
+            case TYPE_ORDER_EXPIRED ->
+                new OrderExpired(seq, timestamp, b.getLong(), b.getLong(), b.getLong(), b.getLong());
+            case TYPE_BALANCE_CHANGED -> new BalanceChanged(seq, timestamp, b.getLong(), asset(b.get()), b.getLong());
             default -> throw new IllegalArgumentException("Unknown account event type: " + type);
         };
     }
@@ -141,6 +163,8 @@ public final class AccountEventCodec {
             case CancelRejected _ -> CANCEL_REJECTED_BODY_SIZE;
             case OrderFilled _ -> ORDER_FILLED_BODY_SIZE;
             case OrderCancelled _ -> ORDER_CANCELLED_BODY_SIZE;
+            case OrderExpired _ -> ORDER_EXPIRED_BODY_SIZE;
+            case BalanceChanged _ -> BALANCE_CHANGED_BODY_SIZE;
         };
     }
 

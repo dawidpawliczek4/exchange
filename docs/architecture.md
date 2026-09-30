@@ -95,19 +95,28 @@ a body whose size depends on the type:
 | cancel rejected  | 4    | 33B   | `[8B userId][8B clientOrderId]`                                                      |
 | order filled     | 5    | 59B   | `[8B userId][8B clientOrderId][8B orderId][1B side][1B liquidity][8B price][8B qty]` |
 | order cancelled  | 6    | 49B   | `[8B userId][8B clientOrderId][8B orderId][8B cancelledQty]`                         |
+| order expired    | 7    | 49B   | `[8B userId][8B clientOrderId][8B orderId][8B expiredQty]`                           |
+| balance changed  | 8    | 34B   | `[8B userId][1B asset][8B balance]`                                                  |
 
 The private stream is sufficient on its own: a client understands its events from
 `account.events` alone, joining only its own events, never the public feed
 ([ADR-0011](adr/0011-private-stream-is-self-sufficient.md)). Every place ends in exactly
 one `OrderAccepted` (the whole order as placed: engine-assigned `orderId`, side, price,
-market flag, quantity) or `OrderRejected` (`RejectReason.NSF` for insufficient funds and unpriceable orders,
-`DUPLICATE_CLIENT_ORDER_ID` for an id that is still open). A cancel of an id that is not
+market flag, quantity) or `OrderRejected` (`INVALID_ORDER` for a malformed order —
+`qty <= 0`, a limit `price <= 0` or a limit `price × qty` overflowing — checked first,
+then `DUPLICATE_CLIENT_ORDER_ID` for an id that is still open, then `NSF` for
+insufficient funds, including a market buy the book prices beyond `long`). A cancel of an id that is not
 open yields a private `CancelRejected` and nothing on the public feed; a successful one
 yields a private `OrderCancelled` next to the public `OrderDeleted`. Every match yields
 one `OrderFilled` per party, maker first, carrying the party's own ids, side, the
 `MAKER`/`TAKER` flag, price and quantity — no counterparty and no remaining quantity
-(the owner derives it from its `OrderAccepted` and its fills). Deposits echo their
-quantity; balances are not on the wire yet. Records are keyed
+(the owner derives it from its `OrderAccepted` and its fills). A market order is IOC: its
+unfilled remainder yields `OrderExpired` (the whole quantity when nothing filled), so
+accepted = Σ fills + expired ([ADR-0012](adr/0012-market-orders-expire-and-balances-are-published.md)).
+Deposits echo their quantity. `BalanceChanged` carries the available balance of one
+asset after the command: one per touched `(userId, asset)` per command, after all of that
+command's other events, in first-touch order; reserved funds are not on the wire (the
+owner derives them from its open orders). Records are keyed
 by `userId` (per-user ordering via the default partitioner), where `market.events` uses a
 constant key; the two topics are not ordered relative to each other, so a client may see
 an order's trades before its `OrderAccepted`.
@@ -132,8 +141,9 @@ user ids, both client order ids, the taker's side), and rests any remainder, ann
 from the very branch that puts it into its level — the book is the only place that
 decides whether an order rests
 ([ADR-0010](adr/0010-public-feed-is-anonymous-market-by-order.md)); `submit` returns
-`List<Fact>` in the order things happened (market orders never rest — the unfilled
-remainder is dropped). Resting orders are also
+`List<Fact>` in the order things happened. Market orders never rest: an unfilled
+remainder is announced by an `Expired` fact from the branch opposite to `Rested`
+([ADR-0012](adr/0012-market-orders-expire-and-balances-are-published.md)). Resting orders are also
 indexed by `(userId, clientOrderId)`: an order enters the index when it rests and leaves
 it on a full fill or a cancel, which is what `isOpen(userId, clientOrderId)` answers for
 the duplicate check. `cancel(userId, clientOrderId)` looks the order up there and removes
@@ -173,15 +183,17 @@ One `matching-writer` thread drains batches and, per batch:
 3. **`sync()`** — one fsync per batch (group commit), then the source-offset watermark
    advances.
 4. **Apply + publish** — only now does each command take effect, through one shared
-   `apply` path (also used by `recover()`): a place whose `clientOrderId` is already open
-   is rejected (`DUPLICATE_CLIENT_ORDER_ID`); otherwise it reserves funds (BUY: `price ×
+   `apply` path (also used by `recover()`): a malformed place is rejected
+   (`INVALID_ORDER`), then one whose `clientOrderId` is already open
+   (`DUPLICATE_CLIENT_ORDER_ID`); otherwise it reserves funds (BUY: `price ×
    qty` cash, market BUY priced from the book; SELL: `qty` of the token) — on failure
    the command yields a `Rejected` fact and the book is never touched; on success it
    yields `Accepted` (the order as placed), the order hits the book, each `Matched` fill
    settles both legs (plus a price-improvement release for a taker-buyer's limit), a
-   market order's unfilled remainder is released; a cancel releases the remainder's
+   market sell's `Expired` remainder is released; a cancel releases the remainder's
    reservation and yields `Cancelled` (or `CancelFailed` when the id is not open); a
-   deposit credits the ledger (`Deposited` / `DepositFailed`). The command's facts go
+   deposit credits the ledger (`Deposited` / `DepositFailed`). Every successful command
+   ends with one `BalanceChanged` per `(userId, asset)` it touched. The command's facts go
    out in one `EngineOutput.emit(timestamp, facts)` call, then the caller's future
    completes.
 
@@ -196,7 +208,7 @@ exceptionally.
 - `EngineOutput` — `emit(long timestamp, List<Fact> facts)`, one call per applied
   command (live and during `recover()`). The engine's only output; facts
   (`engine.fact`: `Deposited`, `DepositFailed`, `Accepted`, `Rejected`, `Matched`,
-  `Cancelled`, `CancelFailed`) are immutable and carry more than the wire needs, so
+  `Rested`, `Expired`, `Cancelled`, `CancelFailed`, `BalanceChanged`) are immutable and carry more than the wire needs, so
   reshaping the events does not touch the engine.
 
 Production adapters live in `:matching-service`; tests and benchmarks plug in in-memory
@@ -232,10 +244,18 @@ releases on cancel, NSF rejections — all crash-safe through the shared apply p
 
 `Ledger` holds `HashMap<Long, Wallet>` (`Wallet` = `cash` + `asset` balance, one spot
 pair); like `OrderBook` it has no clock and no `seq`, and it emits nothing — `deposit`
-returns `boolean` and `OrderService` turns the outcome into a fact.
+returns `boolean` and `OrderService` turns the outcome into a fact. Every mutating method
+takes a `TouchedBalances` collector, created by `OrderService` for one command, which
+records each `(userId, asset)` once in first-touch order (zero amounts are not recorded);
+the service turns it into `BalanceChanged` facts, so the compiler makes every mutation
+report what it touched while the ledger itself stays stateless beyond balances.
+A missing wallet is a zero balance: reserving `0` succeeds without creating one (a market
+buy into empty asks), and a failed reservation creates nothing.
 Reservations are **implicit**: `reserveCash/reserveAsset` subtract from the balance
 (returning `false` — never throwing — on insufficient or negative amounts),
-`releaseCash/releaseAsset` add back, and `settle(buyer, seller, price, qty)` credits
+`releaseCash/releaseAsset` add back (they and `settle` fail loud with
+`IllegalStateException` when the wallet is missing — a release without a reservation is a
+bookkeeping bug, so the engine fail-stops), and `settle(buyer, seller, price, qty)` credits
 only the receiving legs (the paying legs were taken at reserve time). There is no
 `reserved` field — the book itself is the reservation registry (design decision L3):
 the reserved amount is derivable as `remaining × limit` over open orders. Tests
@@ -244,7 +264,7 @@ conservation property (`Σ balances + Σ book reservations = Σ accepted deposit
 planned property-test oracle (see `docs/testing.md` backlog).
 
 Deterministic rejections (`DepositRejected` for `quantity <= 0`/overflow,
-`OrderRejected` for NSF/unpriceable) mean replay decides identically —
+`OrderRejected` for invalid/duplicate/NSF) mean replay decides identically —
 [ADR-0005](adr/0005-nsf-verdict-at-apply.md) covers why rejected places still reach the
 WAL. Outside the engine the flow is not reachable yet: no gateway endpoint produces
 `DepositCommand`s and nothing consumes `account.events` (tests seed balances by
@@ -278,8 +298,8 @@ makes a partially written tail harmless), `FeedTranslator` and `KafkaEngineOutpu
 `FeedTranslator` is pure (no Kafka): it maps facts to contract events — `Matched` →
 `TradeEvent` on the market stream plus two `OrderFilled` (maker, then taker) on the
 account stream, `Rested` → `OrderAdded`, `Cancelled` → `OrderDeleted` plus a private
-`OrderCancelled`; `Deposited`, `DepositFailed`, `Accepted`, `Rejected`, `CancelFailed` →
-the remaining account events — and
+`OrderCancelled`, `Expired` → private `OrderExpired`; `Deposited`, `DepositFailed`,
+`Accepted`, `Rejected`, `CancelFailed`, `BalanceChanged` → the remaining account events — and
 stamps `seq` per stream, contiguously, from its own two counters. `KafkaEngineOutput`
 implements the engine's `EngineOutput`: translate, encode, send market events to
 `market.events` (constant key) and account events to `account.events` (keyed by

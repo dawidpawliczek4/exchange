@@ -10,6 +10,7 @@ import com.dawidpawliczek.contracts.command.OrderCommand
 import com.dawidpawliczek.contracts.command.PlaceOrderCommand
 import com.dawidpawliczek.contracts.event.AccountEvent
 import com.dawidpawliczek.contracts.event.AccountEventCodec
+import com.dawidpawliczek.contracts.event.BalanceChanged
 import com.dawidpawliczek.contracts.event.DepositAccepted
 import com.dawidpawliczek.contracts.event.MarketEvent
 import com.dawidpawliczek.contracts.event.MarketEventCodec
@@ -245,7 +246,7 @@ class MatchingRunnerIntegrationTest {
         }
 
         val records = readAllAccountEvents()
-        assertEquals(1, records.size)
+        assertEquals(2, records.size)
         val (key, event) = records.first()
         assertEquals("42", key)
         val accepted = event as DepositAccepted
@@ -253,6 +254,7 @@ class MatchingRunnerIntegrationTest {
         assertEquals(Asset.QUOTE, accepted.asset())
         assertEquals(1000L, accepted.quantity())
         assertEquals(1L, accepted.seq())
+        assertEquals("42" to BalanceChanged(2, accepted.timestamp(), 42, Asset.QUOTE, 1000), records.last())
     }
 
     @Test
@@ -265,13 +267,13 @@ class MatchingRunnerIntegrationTest {
             awaitUntil("runner committed offset 2") { committedOffset() == 2L }
         }
 
-        val (key, event) = readAllAccountEvents().last()
+        val (key, event) = readAllAccountEvents().single { it.second is OrderAccepted }
         assertEquals("1", key)
-        assertEquals(OrderAccepted(2, event.timestamp(), 1, 77, 0, Side.SELL, 100, false, 5), event)
+        assertEquals(OrderAccepted(3, event.timestamp(), 1, 77, 0, Side.SELL, 100, false, 5), event)
     }
 
     @Test
-    fun tradeFillsBothPartiesPrivatelyKeyedByUser() {
+    fun tradeFillsAndRebalancesBothPartiesPrivatelyKeyedByUser() {
         createTopics()
         produceCommands(*seeds(), sell(100, 5), buy(100, 5))
 
@@ -280,14 +282,18 @@ class MatchingRunnerIntegrationTest {
             awaitUntil("runner committed offset 4") { committedOffset() == 4L }
         }
 
-        val fills = readAllAccountEvents().filter { it.second is OrderFilled }
-        val timestamp = fills.first().second.timestamp()
+        val events = readAllAccountEvents()
+        val timestamp = events.last().second.timestamp()
         assertEquals(
             listOf(
-                "1" to OrderFilled(5, timestamp, 1, 1, 0, Side.SELL, Liquidity.MAKER, 100, 5),
-                "2" to OrderFilled(6, timestamp, 2, 2, 1, Side.BUY, Liquidity.TAKER, 100, 5),
+                "2" to OrderAccepted(7, timestamp, 2, 2, 1, Side.BUY, 100, false, 5),
+                "1" to OrderFilled(8, timestamp, 1, 1, 0, Side.SELL, Liquidity.MAKER, 100, 5),
+                "2" to OrderFilled(9, timestamp, 2, 2, 1, Side.BUY, Liquidity.TAKER, 100, 5),
+                "2" to BalanceChanged(10, timestamp, 2, Asset.QUOTE, 1_000_000 - 500),
+                "2" to BalanceChanged(11, timestamp, 2, Asset.BASE, 5),
+                "1" to BalanceChanged(12, timestamp, 1, Asset.QUOTE, 500),
             ),
-            fills,
+            events.drop(6),
         )
     }
 
@@ -326,7 +332,7 @@ class MatchingRunnerIntegrationTest {
         val neverFlushedMarket = mutableListOf<MarketEvent>()
         val neverFlushedAccount = mutableListOf<AccountEvent>()
         val log = FileCommandLog(journal)
-        val translator = FeedTranslator(2, 6)
+        val translator = FeedTranslator(2, 12)
         val crashed =
             OrderService(log, { timestamp, facts ->
                 val translated = translator.translate(timestamp, facts)
@@ -339,7 +345,7 @@ class MatchingRunnerIntegrationTest {
         crashed.close()
         log.close()
         assertEquals(2, neverFlushedMarket.size)
-        assertEquals(5, neverFlushedAccount.size)
+        assertEquals(9, neverFlushedAccount.size)
         assertEquals(listOf(Fill(0, 1, Side.BUY, 100, 5)), readAllTrades())
 
         MatchingRunner(kafka.bootstrapServers, journal).use { runner ->
@@ -365,8 +371,12 @@ class MatchingRunnerIntegrationTest {
         assertEquals(1L, restedAfterRestart.quantity())
 
         val accountEvents = readAllAccountEvents()
-        assertEquals(listOf("1", "2", "1", "2", "1", "2", "1", "2", "1", "2", "3", "1"), accountEvents.map { it.first })
-        assertEquals((1L..12L).toList(), accountEvents.map { it.second.seq() })
-        assertEquals(neverFlushedAccount, accountEvents.drop(6).take(5).map { it.second })
+        val placeAndTrade = listOf("2", "1", "2", "2", "2", "1")
+        assertEquals(
+            listOf("1", "1", "2", "2", "1", "1") + placeAndTrade + listOf("1", "1") + placeAndTrade + listOf("3", "1", "1"),
+            accountEvents.map { it.first },
+        )
+        assertEquals((1L..23L).toList(), accountEvents.map { it.second.seq() })
+        assertEquals(neverFlushedAccount, accountEvents.drop(12).take(9).map { it.second })
     }
 }
