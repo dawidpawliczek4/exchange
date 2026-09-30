@@ -7,15 +7,15 @@ Testcontainers layers need a running Docker daemon. CI runs the same suite via
 
 ## The layers
 
-| Layer               | Where                                                                                | Tools                                                                 | Speed                   |
-|---------------------|--------------------------------------------------------------------------------------|-----------------------------------------------------------------------|-------------------------|
-| Pure unit           | `:contracts`, `:engine` (`OrderBookTest`, `LedgerTest`, `WalCodecTest`, codec tests) | JUnit 5 only                                                          | ms                      |
-| Engine service      | `:engine` (`OrderServiceTest`)                                                       | JUnit 5 + hand-written doubles                                        | ms (real writer thread) |
-| Adapter             | `:matching-service` (`FileCommandLogTest`)                                           | JUnit 5 + `@TempDir`                                                  | ms (real file I/O)      |
-| Service integration | `:matching-service` (`MatchingRunnerIntegrationTest`)                                | Testcontainers Kafka                                                  | ~10s+                   |
-| Gateway slice       | `:app` (controller tests, `CandleHistoryTest`)                                       | `@SpringBootTest` + Testcontainers TimescaleDB + `@MockitoBean`       | seconds                 |
-| End-to-end          | `:e2e` (`TradeFlowE2eTest`)                                                          | Testcontainers Kafka + TimescaleDB, gateway booted, runner in-process | ~30s+                   |
-| Frontend            | `:frontend` (test file beside the module, e.g. `src/marketdata/candles.test.ts`)     | vitest + jsdom                                                        | ms                      |
+| Layer               | Where                                                                                              | Tools                                                                 | Speed                   |
+|---------------------|----------------------------------------------------------------------------------------------------|-----------------------------------------------------------------------|-------------------------|
+| Pure unit           | `:contracts`, `:engine` (`OrderBookTest`, `LedgerTest`, `EngineTest`, `WalCodecTest`, codec tests) | JUnit 5 only                                                          | ms                      |
+| Engine service      | `:engine` (`OrderServiceTest`)                                                                     | JUnit 5 + hand-written doubles                                        | ms (real writer thread) |
+| Adapter             | `:matching-service` (`FileCommandLogTest`)                                                         | JUnit 5 + `@TempDir`                                                  | ms (real file I/O)      |
+| Service integration | `:matching-service` (`MatchingRunnerIntegrationTest`)                                              | Testcontainers Kafka                                                  | ~10s+                   |
+| Gateway slice       | `:app` (controller tests, `CandleHistoryTest`)                                                     | `@SpringBootTest` + Testcontainers TimescaleDB + `@MockitoBean`       | seconds                 |
+| End-to-end          | `:e2e` (`TradeFlowE2eTest`)                                                                        | Testcontainers Kafka + TimescaleDB, gateway booted, runner in-process | ~30s+                   |
+| Frontend            | `:frontend` (test file beside the module, e.g. `src/marketdata/candles.test.ts`)                   | vitest + jsdom                                                        | ms                      |
 
 ### Pure unit — contracts, the book, the ledger
 
@@ -30,6 +30,9 @@ reserve/release/settle mechanics in isolation: reserve failures leave state unch
 settle credits only the receiving legs, a self-trade nets to the starting point, a zero
 reservation succeeds without a wallet, release/settle without a wallet throw, and the
 `TouchedBalances` collector records each balance once in first-touch order.
+`EngineTest` drives the pure core directly — `engine.apply(record)` with no thread and no
+command log — and asserts whole fact lists the same way; it is the base the DST property
+tests will build on.
 
 ### Engine service — behavioral probing, hand-written doubles
 
@@ -211,6 +214,7 @@ would leave the store's refs (and `isAuthenticated`) stale, because vueuse only 
 - Matching semantics → `OrderBookTest`, exact fact lists.
 - Fact → event mapping, per-stream `seq`, watermark cut → `FeedTranslatorTest`
   (`:matching-service`, plain unit test).
+- Exchange semantics of one command, synchronously → `EngineTest`.
 - Single-writer semantics (WAL ordering, watermark, recovery, ledger) →
   `OrderServiceTest` with `RecordingCommandLog` + probes.
 - A `CommandLog`/sink implementation → adapter test next to it, real I/O, `@TempDir`.

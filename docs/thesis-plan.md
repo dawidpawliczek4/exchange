@@ -227,8 +227,8 @@ Dresden per faculty; Petrov as flexible reading.
 
 - **`Engine` boundary description (short spec, appendix):** `apply` + events out,
   price-time semantics, order types, ledger model (reserve → settle → release, NSF),
-  codec layouts (`OrderCommand` 27/17/18B, `MarketEvent`/`AccountEvent` with the 17B
-  header + the new R17 events, WAL 33/51/34B + `[len][crc32]` frame, the R18 snapshot
+  codec layouts (`OrderCommand` 35/17/18B, `MarketEvent`/`AccountEvent` with the 17B
+  header + the new R17 events, WAL 33/59/34B + `[len][crc32]` frame, the R18 snapshot
   format), injectable clock and timestamp-as-argument, watermarks and offset
   idempotence, bounded MPSC + one writer thread + batch draining + group commit.
   **Fixed-width codecs stay for good** (protobuf struck).

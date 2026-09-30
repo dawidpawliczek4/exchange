@@ -20,6 +20,14 @@ public final class WalCodec {
     private static final int PLACE_SIZE = 1 + 8 + 8 + 8 + 8 + 8 + 1 + 8 + 1 + 8;
     private static final int DEPOSIT_SIZE = 1 + 8 + 8 + 8 + 1 + 8;
 
+    public static byte[] encode(WalRecord record) {
+        return switch (record) {
+            case PlaceRecord r -> encode(r.order(), r.sourceOffset(), r.timestamp());
+            case CancelRecord r -> encodeCancel(r.clientOrderId(), r.userId(), r.sourceOffset(), r.timestamp());
+            case DepositRecord r -> encodeDeposit(r.userId(), r.asset(), r.quantity(), r.sourceOffset(), r.timestamp());
+        };
+    }
+
     public static byte[] encode(Order o, long sourceOffset, long timestamp) {
         ByteBuffer b = ByteBuffer.allocate(PLACE_SIZE);
         b.put(TAG_PLACE);

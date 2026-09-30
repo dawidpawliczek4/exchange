@@ -18,6 +18,7 @@ before the log existed.
 | [0010](0010-public-feed-is-anonymous-market-by-order.md)        | Public feed `market.events` is an anonymous market-by-order (L3) stream: trades by order id, `OrderAdded`, `OrderDeleted`                               | accepted                                                                             |
 | [0011](0011-private-stream-is-self-sufficient.md)               | Private stream `account.events` is sufficient on its own: whole order in `OrderAccepted`, per-party `OrderFilled`, `OrderCancelled`, deposit quantities | accepted; its "still missing" list closed by ADR-0012                                |
 | [0012](0012-market-orders-expire-and-balances-are-published.md) | Market orders are IOC and expire visibly (`OrderExpired`), malformed orders are `INVALID_ORDER`, `BalanceChanged` per touched balance per command       | accepted                                                                             |
+| [0013](0013-engine-core-is-a-pure-function-of-wal-records.md)   | The engine core (`Engine`) is a pure function of WAL records → facts; `OrderService` is only its single-writer shell                                    | accepted                                                                             |
 
 ## Template
 

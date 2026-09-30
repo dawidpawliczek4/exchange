@@ -157,7 +157,17 @@ The book has no clock, no `seq` and no knowledge of the wire: it returns facts, 
 `seq`/`timestamp` are stamped downstream ([ADR-0009](adr/0009-engine-emits-facts-wire-is-a-projection.md)).
 In production only the single writer thread calls it.
 
-### OrderService (`application/`) — the single-writer model
+### Engine and OrderService (`application/`) — a pure core in a single-writer shell
+
+The application layer is split in two ([ADR-0013](adr/0013-engine-core-is-a-pure-function-of-wal-records.md)):
+
+- **`Engine`** — the exchange itself: owns `OrderBook` and `Ledger` and exposes one
+  method, `List<Fact> apply(WalRecord)`. No threads, no I/O, no clock, no `seq`: the
+  record already carries the command's timestamp and, for a place, its order id. Live
+  processing and recovery feed it the same type, so they cannot drift apart, and tests
+  can drive it synchronously.
+- **`OrderService`** — the shell around it: queue, writer thread, WAL append, group
+  commit, the source-offset watermark, the order-id counter and the callers' futures.
 
 Callers hand commands to `OrderService` and get a `CompletableFuture<Void>` back — a
 pure completion barrier ("durable and applied"), not a result carrier; facts travel
@@ -174,7 +184,7 @@ One `matching-writer` thread drains batches and, per batch:
 
 1. **Dedup** — any job whose `sourceOffset <= watermark` completes immediately
    (idempotent re-apply after seek/restart).
-2. **WAL append** — every surviving command is encoded (`WalCodec`) and appended to the
+2. **WAL append** — every surviving command becomes a `WalRecord`, is encoded (`WalCodec`) and appended to the
    `CommandLog`, unconditionally — including places that will fail the funds check
    ([ADR-0005](adr/0005-nsf-verdict-at-apply.md)). Order ids are assigned here, before
    logging, so replay reproduces them; so is the command's timestamp (one clock sample
@@ -182,8 +192,8 @@ One `matching-writer` thread drains batches and, per batch:
    replay reproduces those too.
 3. **`sync()`** — one fsync per batch (group commit), then the source-offset watermark
    advances.
-4. **Apply + publish** — only now does each command take effect, through one shared
-   `apply` path (also used by `recover()`): a malformed place is rejected
+4. **Apply + publish** — only now does each command take effect, through
+   `Engine.apply(record)` (also used by `recover()`): a malformed place is rejected
    (`INVALID_ORDER`), then one whose `clientOrderId` is already open
    (`DUPLICATE_CLIENT_ORDER_ID`); otherwise it reserves funds (BUY: `price ×
    qty` cash, market BUY priced from the book; SELL: `qty` of the token) — on failure
@@ -244,10 +254,10 @@ releases on cancel, NSF rejections — all crash-safe through the shared apply p
 
 `Ledger` holds `HashMap<Long, Wallet>` (`Wallet` = `cash` + `asset` balance, one spot
 pair); like `OrderBook` it has no clock and no `seq`, and it emits nothing — `deposit`
-returns `boolean` and `OrderService` turns the outcome into a fact. Every mutating method
-takes a `TouchedBalances` collector, created by `OrderService` for one command, which
+returns `boolean` and `Engine` turns the outcome into a fact. Every mutating method
+takes a `TouchedBalances` collector, created by `Engine` for one command, which
 records each `(userId, asset)` once in first-touch order (zero amounts are not recorded);
-the service turns it into `BalanceChanged` facts, so the compiler makes every mutation
+the engine turns it into `BalanceChanged` facts, so the compiler makes every mutation
 report what it touched while the ledger itself stays stateless beyond balances.
 A missing wallet is a zero balance: reserving `0` succeeds without creating one (a market
 buy into empty asks), and a failed reservation creates nothing.
@@ -512,8 +522,8 @@ Kafka log decouples producers/consumers and gives replay to downstream consumers
 engine's own WAL gives deterministic single-threaded state reconstruction. The Kafka
 offset stored in every WAL record stitches them together idempotently.
 
-On startup `OrderService.recover()` replays the WAL in order through the **same `apply`
-path as live processing** — re-running each place's reserve/match/settle (reproducing
+On startup `OrderService.recover()` replays the WAL in order through the **same
+`Engine.apply` as live processing** — re-running each place's reserve/match/settle (reproducing
 NSF rejections, [ADR-0005](adr/0005-nsf-verdict-at-apply.md)), each cancel's release,
 and each deposit — rebuilding book, ledger, id counter, and the source-offset watermark
 *before* the writer thread starts. Every replayed command's facts go out through

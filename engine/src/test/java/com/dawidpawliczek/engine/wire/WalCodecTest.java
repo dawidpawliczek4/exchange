@@ -1,5 +1,6 @@
 package com.dawidpawliczek.engine.wire;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -54,6 +55,20 @@ class WalCodecTest {
         assertEquals(Asset.BASE, decoded.asset());
         assertEquals(7_000_000_123L, decoded.sourceOffset());
         assertEquals(TS, decoded.timestamp());
+    }
+
+    @Test
+    void recordEncodesLikeItsKindSpecificEncoder() {
+        var order = new Order(99, 42, 1001, Side.BUY, 100, false, 5);
+        assertArrayEquals(
+                WalCodec.encode(order, 7_000_000_123L, TS),
+                WalCodec.encode(new PlaceRecord(order, 7_000_000_123L, TS)));
+        assertArrayEquals(
+                WalCodec.encodeCancel(99, 1, 7_000_000_123L, TS),
+                WalCodec.encode(new CancelRecord(99, 1, 7_000_000_123L, TS)));
+        assertArrayEquals(
+                WalCodec.encodeDeposit(1, Asset.BASE, 1500, 7_000_000_123L, TS),
+                WalCodec.encode(new DepositRecord(1, Asset.BASE, 1500, 7_000_000_123L, TS)));
     }
 
     @Test
