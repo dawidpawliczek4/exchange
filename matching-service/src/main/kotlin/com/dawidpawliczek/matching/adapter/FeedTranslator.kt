@@ -1,6 +1,8 @@
 package com.dawidpawliczek.matching.adapter
 
+import com.dawidpawliczek.contracts.Liquidity
 import com.dawidpawliczek.contracts.RejectReason
+import com.dawidpawliczek.contracts.Side
 import com.dawidpawliczek.contracts.event.AccountEvent
 import com.dawidpawliczek.contracts.event.CancelRejected
 import com.dawidpawliczek.contracts.event.DepositAccepted
@@ -8,7 +10,9 @@ import com.dawidpawliczek.contracts.event.DepositRejected
 import com.dawidpawliczek.contracts.event.MarketEvent
 import com.dawidpawliczek.contracts.event.OrderAccepted
 import com.dawidpawliczek.contracts.event.OrderAdded
+import com.dawidpawliczek.contracts.event.OrderCancelled
 import com.dawidpawliczek.contracts.event.OrderDeleted
+import com.dawidpawliczek.contracts.event.OrderFilled
 import com.dawidpawliczek.contracts.event.OrderRejected
 import com.dawidpawliczek.contracts.event.TradeEvent
 import com.dawidpawliczek.engine.fact.Accepted
@@ -44,15 +48,26 @@ class FeedTranslator(
         for (fact in facts) {
             when (fact) {
                 is Deposited -> {
-                    account += DepositAccepted(++accountSeq, timestamp, fact.userId(), fact.asset())
+                    account += DepositAccepted(++accountSeq, timestamp, fact.userId(), fact.asset(), fact.quantity())
                 }
 
                 is DepositFailed -> {
-                    account += DepositRejected(++accountSeq, timestamp, fact.userId(), fact.asset())
+                    account += DepositRejected(++accountSeq, timestamp, fact.userId(), fact.asset(), fact.quantity())
                 }
 
                 is Accepted -> {
-                    account += OrderAccepted(++accountSeq, timestamp, fact.userId(), fact.clientOrderId(), fact.orderId())
+                    account +=
+                        OrderAccepted(
+                            ++accountSeq,
+                            timestamp,
+                            fact.userId(),
+                            fact.clientOrderId(),
+                            fact.orderId(),
+                            fact.side(),
+                            fact.price(),
+                            fact.market(),
+                            fact.quantity(),
+                        )
                 }
 
                 is Rejected -> {
@@ -75,6 +90,30 @@ class FeedTranslator(
                             fact.price(),
                             fact.quantity(),
                         )
+                    account +=
+                        OrderFilled(
+                            ++accountSeq,
+                            timestamp,
+                            fact.makerUserId(),
+                            fact.makerClientOrderId(),
+                            fact.makerOrderId(),
+                            opposite(fact.takerSide()),
+                            Liquidity.MAKER,
+                            fact.price(),
+                            fact.quantity(),
+                        )
+                    account +=
+                        OrderFilled(
+                            ++accountSeq,
+                            timestamp,
+                            fact.takerUserId(),
+                            fact.takerClientOrderId(),
+                            fact.takerOrderId(),
+                            fact.takerSide(),
+                            Liquidity.TAKER,
+                            fact.price(),
+                            fact.quantity(),
+                        )
                 }
 
                 is Rested -> {
@@ -84,6 +123,15 @@ class FeedTranslator(
 
                 is Cancelled -> {
                     market += OrderDeleted(++marketSeq, timestamp, fact.orderId())
+                    account +=
+                        OrderCancelled(
+                            ++accountSeq,
+                            timestamp,
+                            fact.userId(),
+                            fact.clientOrderId(),
+                            fact.orderId(),
+                            fact.remainingQuantity(),
+                        )
                 }
             }
         }
@@ -97,6 +145,8 @@ class FeedTranslator(
     fun recovered() {
         recovering = false
     }
+
+    private fun opposite(side: Side): Side = if (side == Side.BUY) Side.SELL else Side.BUY
 
     private fun reason(reason: EngineRejectReason): RejectReason =
         when (reason) {

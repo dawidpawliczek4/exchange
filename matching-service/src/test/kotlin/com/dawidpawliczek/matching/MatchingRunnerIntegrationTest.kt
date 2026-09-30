@@ -1,6 +1,7 @@
 package com.dawidpawliczek.matching
 
 import com.dawidpawliczek.contracts.Asset
+import com.dawidpawliczek.contracts.Liquidity
 import com.dawidpawliczek.contracts.Side
 import com.dawidpawliczek.contracts.Topics
 import com.dawidpawliczek.contracts.command.CommandCodec
@@ -14,6 +15,7 @@ import com.dawidpawliczek.contracts.event.MarketEvent
 import com.dawidpawliczek.contracts.event.MarketEventCodec
 import com.dawidpawliczek.contracts.event.OrderAccepted
 import com.dawidpawliczek.contracts.event.OrderAdded
+import com.dawidpawliczek.contracts.event.OrderFilled
 import com.dawidpawliczek.contracts.event.OrderRejected
 import com.dawidpawliczek.contracts.event.TradeEvent
 import com.dawidpawliczek.engine.application.OrderService
@@ -249,6 +251,7 @@ class MatchingRunnerIntegrationTest {
         val accepted = event as DepositAccepted
         assertEquals(42L, accepted.userId())
         assertEquals(Asset.QUOTE, accepted.asset())
+        assertEquals(1000L, accepted.quantity())
         assertEquals(1L, accepted.seq())
     }
 
@@ -264,7 +267,28 @@ class MatchingRunnerIntegrationTest {
 
         val (key, event) = readAllAccountEvents().last()
         assertEquals("1", key)
-        assertEquals(OrderAccepted(2, event.timestamp(), 1, 77, 0), event)
+        assertEquals(OrderAccepted(2, event.timestamp(), 1, 77, 0, Side.SELL, 100, false, 5), event)
+    }
+
+    @Test
+    fun tradeFillsBothPartiesPrivatelyKeyedByUser() {
+        createTopics()
+        produceCommands(*seeds(), sell(100, 5), buy(100, 5))
+
+        MatchingRunner(kafka.bootstrapServers, dir.resolve("journal.bin")).use { runner ->
+            runner.start()
+            awaitUntil("runner committed offset 4") { committedOffset() == 4L }
+        }
+
+        val fills = readAllAccountEvents().filter { it.second is OrderFilled }
+        val timestamp = fills.first().second.timestamp()
+        assertEquals(
+            listOf(
+                "1" to OrderFilled(5, timestamp, 1, 1, 0, Side.SELL, Liquidity.MAKER, 100, 5),
+                "2" to OrderFilled(6, timestamp, 2, 2, 1, Side.BUY, Liquidity.TAKER, 100, 5),
+            ),
+            fills,
+        )
     }
 
     @Test
@@ -302,7 +326,7 @@ class MatchingRunnerIntegrationTest {
         val neverFlushedMarket = mutableListOf<MarketEvent>()
         val neverFlushedAccount = mutableListOf<AccountEvent>()
         val log = FileCommandLog(journal)
-        val translator = FeedTranslator(2, 4)
+        val translator = FeedTranslator(2, 6)
         val crashed =
             OrderService(log, { timestamp, facts ->
                 val translated = translator.translate(timestamp, facts)
@@ -315,7 +339,7 @@ class MatchingRunnerIntegrationTest {
         crashed.close()
         log.close()
         assertEquals(2, neverFlushedMarket.size)
-        assertEquals(3, neverFlushedAccount.size)
+        assertEquals(5, neverFlushedAccount.size)
         assertEquals(listOf(Fill(0, 1, Side.BUY, 100, 5)), readAllTrades())
 
         MatchingRunner(kafka.bootstrapServers, journal).use { runner ->
@@ -341,8 +365,8 @@ class MatchingRunnerIntegrationTest {
         assertEquals(1L, restedAfterRestart.quantity())
 
         val accountEvents = readAllAccountEvents()
-        assertEquals(listOf("1", "2", "1", "2", "1", "2", "3", "1"), accountEvents.map { it.first })
-        assertEquals((1L..8L).toList(), accountEvents.map { it.second.seq() })
-        assertEquals(neverFlushedAccount, accountEvents.drop(4).take(3).map { it.second })
+        assertEquals(listOf("1", "2", "1", "2", "1", "2", "1", "2", "1", "2", "3", "1"), accountEvents.map { it.first })
+        assertEquals((1L..12L).toList(), accountEvents.map { it.second.seq() })
+        assertEquals(neverFlushedAccount, accountEvents.drop(6).take(5).map { it.second })
     }
 }

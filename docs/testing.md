@@ -87,7 +87,8 @@ runner, then `alterConsumerGroupOffsets` back to 0 behind its back, restart the 
 the same journal, and assert (by reading all of `market.events`) that no duplicate trades
 were published — the WAL watermark test at system level. Trade tests prepend seed
 deposits (`seeds()`); an NSF case asserts the `OrderRejected` lands on `account.events`
-keyed by the user and no trade is published.
+keyed by the user and no trade is published, and a crossing pair asserts each party gets
+its own `OrderFilled` (maker first) keyed by its `userId`.
 
 The second crash it simulates is the one ADR-0006 closes — **WAL synced, producer never
 flushed**: after a first runner has published normally, the test opens an `OrderService`

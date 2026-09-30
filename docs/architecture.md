@@ -36,14 +36,15 @@ Kafka/HTTP.
 
 Dependency rules: `:engine` depends on `:contracts` via `api` (not `implementation`)
 because contract types appear in the engine's public API (`OrderCommand` in
-`OrderService.submit`, `MarketEvent`/`AccountEvent` in the sink ports). The
+`OrderService.submit`, `Side`/`Asset` in the facts). The
 services depend on `:engine`/`:contracts`; nothing depends on the services.
 
 ## `:contracts` — the wire
 
 All Kafka topics carry raw `byte[]` values keyed by `String`; there is no JSON/Avro on
-the wire (a protobuf migration is planned but not done). Root package holds the shared
-types (`Side`, `Asset` (`QUOTE` = cash / `BASE` = the traded
+the wire. The fixed-width codecs are the long-term format, not a stopgap (protobuf was
+struck from the plan). Root package holds the shared
+types (`Side`, `Liquidity` (`MAKER` / `TAKER`), `Asset` (`QUOTE` = cash / `BASE` = the traded
 token, 1 byte on the wire), `RejectReason`, `Topics` with `orders.commands` /
 `market.events` / `account.events`); the codecs live in per-direction subpackages:
 
@@ -85,24 +86,36 @@ Alongside `MarketEvent` sits the sealed `AccountEvent` (`seq()`, `timestamp()`,
 per-user stream, deliberately separate from the public market feed. Same 17B header, then
 a body whose size depends on the type:
 
-| Event            | Type | Total | Body                                         |
-|------------------|------|-------|----------------------------------------------|
-| deposit accepted | 0    | 26B   | `[8B userId][1B asset]`                      |
-| deposit rejected | 1    | 26B   | `[8B userId][1B asset]`                      |
-| order rejected   | 2    | 34B   | `[8B userId][8B clientOrderId][1B reason]`   |
-| order accepted   | 3    | 41B   | `[8B userId][8B clientOrderId][8B orderId]`  |
-| cancel rejected  | 4    | 33B   | `[8B userId][8B clientOrderId]`              |
+| Event            | Type | Total | Body                                                                                 |
+|------------------|------|-------|--------------------------------------------------------------------------------------|
+| deposit accepted | 0    | 34B   | `[8B userId][1B asset][8B quantity]`                                                 |
+| deposit rejected | 1    | 34B   | `[8B userId][1B asset][8B quantity]`                                                 |
+| order rejected   | 2    | 34B   | `[8B userId][8B clientOrderId][1B reason]`                                           |
+| order accepted   | 3    | 59B   | `[8B userId][8B clientOrderId][8B orderId][1B side][8B price][1B market][8B qty]`    |
+| cancel rejected  | 4    | 33B   | `[8B userId][8B clientOrderId]`                                                      |
+| order filled     | 5    | 59B   | `[8B userId][8B clientOrderId][8B orderId][1B side][1B liquidity][8B price][8B qty]` |
+| order cancelled  | 6    | 49B   | `[8B userId][8B clientOrderId][8B orderId][8B cancelledQty]`                         |
 
-Every place ends in exactly one `OrderAccepted` (carrying the engine-assigned `orderId`)
-or `OrderRejected` (`RejectReason.NSF` for insufficient funds and unpriceable orders,
+The private stream is sufficient on its own: a client understands its events from
+`account.events` alone, joining only its own events, never the public feed
+([ADR-0011](adr/0011-private-stream-is-self-sufficient.md)). Every place ends in exactly
+one `OrderAccepted` (the whole order as placed: engine-assigned `orderId`, side, price,
+market flag, quantity) or `OrderRejected` (`RejectReason.NSF` for insufficient funds and unpriceable orders,
 `DUPLICATE_CLIENT_ORDER_ID` for an id that is still open). A cancel of an id that is not
-open yields a private `CancelRejected` and nothing on the public feed. Records are keyed
+open yields a private `CancelRejected` and nothing on the public feed; a successful one
+yields a private `OrderCancelled` next to the public `OrderDeleted`. Every match yields
+one `OrderFilled` per party, maker first, carrying the party's own ids, side, the
+`MAKER`/`TAKER` flag, price and quantity — no counterparty and no remaining quantity
+(the owner derives it from its `OrderAccepted` and its fills). Deposits echo their
+quantity; balances are not on the wire yet. Records are keyed
 by `userId` (per-user ordering via the default partitioner), where `market.events` uses a
 constant key; the two topics are not ordered relative to each other, so a client may see
 an order's trades before its `OrderAccepted`.
 `MarketEvent.seq` and `AccountEvent.seq` are output sequence numbers, contiguous per
 stream and independent of each other; `FeedTranslator` in the matching-service stamps
-them ([ADR-0009](adr/0009-engine-emits-facts-wire-is-a-projection.md)).
+them ([ADR-0009](adr/0009-engine-emits-facts-wire-is-a-projection.md)). The account
+counter is shared by all users, so one user's events have gaps by design; only a reader
+of the whole topic can detect a lost event.
 
 Changing a record's fields means changing the corresponding codec's byte layout in
 lockstep; codec round-trips are covered by `CommandCodecTest` / `MarketEventCodecTest` /
@@ -115,7 +128,7 @@ lockstep; codec round-trips are covered by `CommandCodecTest` / `MarketEventCode
 Price-time-priority limit order book: two `NavigableMap<Long, Deque<Order>>` (`TreeMap`,
 bids reverse-ordered). `submit(Order)` matches against the opposite side while prices
 cross, returns one `Matched` fact per fill at the resting price (both order ids, both
-user ids, the taker's side), and rests any remainder, announcing it with a `Rested` fact
+user ids, both client order ids, the taker's side), and rests any remainder, announcing it with a `Rested` fact
 from the very branch that puts it into its level — the book is the only place that
 decides whether an order rests
 ([ADR-0010](adr/0010-public-feed-is-anonymous-market-by-order.md)); `submit` returns
@@ -263,9 +276,10 @@ Adapters: `FileCommandLog` (the WAL — each record framed as
 `[4B length][4B crc32][payload]`; replay stops at the first torn or corrupt frame, which
 makes a partially written tail harmless), `FeedTranslator` and `KafkaEngineOutput`.
 `FeedTranslator` is pure (no Kafka): it maps facts to contract events — `Matched` →
-`TradeEvent`, `Rested` → `OrderAdded`, `Cancelled` → `OrderDeleted` on the market
-stream; `Deposited`,
-`DepositFailed`, `Accepted`, `Rejected`, `CancelFailed` → the account events — and
+`TradeEvent` on the market stream plus two `OrderFilled` (maker, then taker) on the
+account stream, `Rested` → `OrderAdded`, `Cancelled` → `OrderDeleted` plus a private
+`OrderCancelled`; `Deposited`, `DepositFailed`, `Accepted`, `Rejected`, `CancelFailed` →
+the remaining account events — and
 stamps `seq` per stream, contiguously, from its own two counters. `KafkaEngineOutput`
 implements the engine's `EngineOutput`: translate, encode, send market events to
 `market.events` (constant key) and account events to `account.events` (keyed by

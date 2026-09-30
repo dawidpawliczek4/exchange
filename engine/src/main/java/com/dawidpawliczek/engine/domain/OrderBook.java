@@ -66,8 +66,10 @@ public final class OrderBook {
                 facts.add(new Matched(
                         maker.id(),
                         maker.userId(),
+                        maker.clientOrderId(),
                         incoming.id(),
                         incoming.userId(),
+                        incoming.clientOrderId(),
                         incoming.side(),
                         restingPrice,
                         filled));

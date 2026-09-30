@@ -28,12 +28,12 @@ public class OrderBookTest {
         assertEquals(List.of(new Rested(1, 10, 1, Side.SELL, 100, 10)), ob.submit(S1));
         assertEquals(List.of(new Rested(2, 20, 2, Side.SELL, 101, 8)), ob.submit(S2));
 
-        var expectedB1Trades = List.of(new Matched(1, 10, 3, 30, Side.BUY, 100, 4));
+        var expectedB1Trades = List.of(new Matched(1, 10, 1, 3, 30, 3, Side.BUY, 100, 4));
         var B1Trades = ob.submit(B1);
         assertEquals(expectedB1Trades, B1Trades);
 
-        var expectedb2Trades =
-                List.of(new Matched(1, 10, 4, 40, Side.BUY, 100, 6), new Matched(2, 20, 4, 40, Side.BUY, 101, 3));
+        var expectedb2Trades = List.of(
+                new Matched(1, 10, 1, 4, 40, 4, Side.BUY, 100, 6), new Matched(2, 20, 2, 4, 40, 4, Side.BUY, 101, 3));
         var b2Trades = ob.submit(B2);
         assertEquals(expectedb2Trades, b2Trades);
     }
@@ -50,8 +50,8 @@ public class OrderBookTest {
         var b1 = new Order(3, 30, 3, Side.BUY, 100, false, 12);
         var result = ob.submit(b1);
 
-        var expectedb2 =
-                List.of(new Matched(1, 10, 3, 30, Side.BUY, 100, 10), new Matched(2, 20, 3, 30, Side.BUY, 100, 2));
+        var expectedb2 = List.of(
+                new Matched(1, 10, 1, 3, 30, 3, Side.BUY, 100, 10), new Matched(2, 20, 2, 3, 30, 3, Side.BUY, 100, 2));
         assertEquals(expectedb2, result);
     }
 
@@ -66,8 +66,8 @@ public class OrderBookTest {
 
         var b1 = new Order(3, 30, 3, Side.BUY, 1, true, 12);
         var result = ob.submit(b1);
-        var expectedb2 =
-                List.of(new Matched(1, 10, 3, 30, Side.BUY, 100, 10), new Matched(2, 20, 3, 30, Side.BUY, 100, 2));
+        var expectedb2 = List.of(
+                new Matched(1, 10, 1, 3, 30, 3, Side.BUY, 100, 10), new Matched(2, 20, 2, 3, 30, 3, Side.BUY, 100, 2));
 
         assertEquals(expectedb2, result);
     }
@@ -78,7 +78,7 @@ public class OrderBookTest {
         ob.submit(new Order(1, 10, 1, Side.SELL, 100, false, 5));
 
         var trades = ob.submit(new Order(2, 30, 2, Side.BUY, 0, true, 8));
-        assertEquals(List.of(new Matched(1, 10, 2, 30, Side.BUY, 100, 5)), trades);
+        assertEquals(List.of(new Matched(1, 10, 1, 2, 30, 2, Side.BUY, 100, 5)), trades);
 
         assertEquals(
                 List.of(new Rested(3, 40, 3, Side.SELL, 1, 1)), ob.submit(new Order(3, 40, 3, Side.SELL, 1, false, 1)));
@@ -90,7 +90,7 @@ public class OrderBookTest {
         ob.submit(new Order(1, 10, 1, Side.BUY, 100, false, 5));
 
         var trades = ob.submit(new Order(2, 30, 2, Side.SELL, 0, true, 8));
-        assertEquals(List.of(new Matched(1, 10, 2, 30, Side.SELL, 100, 5)), trades);
+        assertEquals(List.of(new Matched(1, 10, 1, 2, 30, 2, Side.SELL, 100, 5)), trades);
 
         assertEquals(
                 List.of(new Rested(3, 40, 3, Side.BUY, Long.MAX_VALUE, 1)),
@@ -103,17 +103,17 @@ public class OrderBookTest {
         ob.submit(new Order(1, 10, 1, Side.SELL, 100, false, 5));
 
         assertEquals(
-                List.of(new Matched(1, 10, 2, 30, Side.BUY, 100, 5), new Rested(2, 30, 7, Side.BUY, 101, 3)),
+                List.of(new Matched(1, 10, 1, 2, 30, 7, Side.BUY, 100, 5), new Rested(2, 30, 7, Side.BUY, 101, 3)),
                 ob.submit(new Order(2, 30, 7, Side.BUY, 101, false, 8)));
     }
 
     @Test
-    void testMatchCarriesUserIdsAndTakerSide() {
+    void testMatchCarriesUserIdsClientOrderIdsAndTakerSide() {
         var ob = new OrderBook();
 
         // maker: user 10 sells, taker: user 30 buys
-        var maker = new Order(1, 10, 1, Side.SELL, 100, false, 5);
-        var taker = new Order(2, 30, 2, Side.BUY, 100, false, 5);
+        var maker = new Order(1, 10, 11, Side.SELL, 100, false, 5);
+        var taker = new Order(2, 30, 22, Side.BUY, 100, false, 5);
 
         ob.submit(maker);
         var matches = ob.submit(taker);
@@ -122,8 +122,10 @@ public class OrderBookTest {
         var t = (Matched) matches.getFirst();
         assertEquals(1, t.makerOrderId());
         assertEquals(10, t.makerUserId());
+        assertEquals(11, t.makerClientOrderId());
         assertEquals(2, t.takerOrderId());
         assertEquals(30, t.takerUserId());
+        assertEquals(22, t.takerClientOrderId());
         assertEquals(Side.BUY, t.takerSide());
         assertEquals(100, t.price());
         assertEquals(5, t.quantity());
@@ -140,7 +142,7 @@ public class OrderBookTest {
         ob.submit(ask);
         var trades = ob.submit(bid);
 
-        assertEquals(List.of(new Matched(1, 42, 2, 42, Side.BUY, 100, 3)), trades);
+        assertEquals(List.of(new Matched(1, 42, 1, 2, 42, 2, Side.BUY, 100, 3)), trades);
     }
 
     @Test
@@ -177,7 +179,8 @@ public class OrderBookTest {
 
         var trades = ob.submit(new Order(3, 30, 3, Side.BUY, 100, false, 10));
         assertEquals(
-                List.of(new Matched(2, 20, 3, 30, Side.BUY, 100, 3), new Rested(3, 30, 3, Side.BUY, 100, 7)), trades);
+                List.of(new Matched(2, 20, 7, 3, 30, 3, Side.BUY, 100, 3), new Rested(3, 30, 3, Side.BUY, 100, 7)),
+                trades);
     }
 
     @Test
@@ -195,7 +198,7 @@ public class OrderBookTest {
         assertNull(ob.cancel(99, 1));
 
         var trades = ob.submit(new Order(2, 30, 2, Side.BUY, 100, false, 10));
-        assertEquals(List.of(new Matched(1, 10, 2, 30, Side.BUY, 100, 10)), trades);
+        assertEquals(List.of(new Matched(1, 10, 1, 2, 30, 2, Side.BUY, 100, 10)), trades);
     }
 
     @Test

@@ -1,6 +1,7 @@
 package com.dawidpawliczek.matching.adapter
 
 import com.dawidpawliczek.contracts.Asset
+import com.dawidpawliczek.contracts.Liquidity
 import com.dawidpawliczek.contracts.RejectReason
 import com.dawidpawliczek.contracts.Side
 import com.dawidpawliczek.contracts.event.CancelRejected
@@ -8,7 +9,9 @@ import com.dawidpawliczek.contracts.event.DepositAccepted
 import com.dawidpawliczek.contracts.event.DepositRejected
 import com.dawidpawliczek.contracts.event.OrderAccepted
 import com.dawidpawliczek.contracts.event.OrderAdded
+import com.dawidpawliczek.contracts.event.OrderCancelled
 import com.dawidpawliczek.contracts.event.OrderDeleted
+import com.dawidpawliczek.contracts.event.OrderFilled
 import com.dawidpawliczek.contracts.event.OrderRejected
 import com.dawidpawliczek.contracts.event.TradeEvent
 import com.dawidpawliczek.engine.fact.Accepted
@@ -28,30 +31,62 @@ class FeedTranslatorTest {
     private val ts = 1_000L
 
     @Test
-    fun depositsGoToTheAccountStream() {
+    fun depositsGoToTheAccountStreamWithTheirQuantity() {
         val translated =
             FeedTranslator(0, 0).translate(ts, listOf(Deposited(7, Asset.QUOTE, 100), DepositFailed(7, Asset.BASE, -1)))
 
         assertTrue(translated.market.isEmpty())
-        assertEquals(listOf(DepositAccepted(1, ts, 7, Asset.QUOTE), DepositRejected(2, ts, 7, Asset.BASE)), translated.account)
+        assertEquals(
+            listOf(DepositAccepted(1, ts, 7, Asset.QUOTE, 100), DepositRejected(2, ts, 7, Asset.BASE, -1)),
+            translated.account,
+        )
     }
 
     @Test
-    fun acceptedPlaceWithMatchesSplitsAcrossStreams() {
+    fun acceptedDescribesTheWholeOrder() {
+        val translated = FeedTranslator(0, 0).translate(ts, listOf(Accepted(3, 9, 42, Side.SELL, 0, true, 8)))
+
+        assertEquals(listOf(OrderAccepted(1, ts, 9, 42, 3, Side.SELL, 0, true, 8)), translated.account)
+    }
+
+    @Test
+    fun everyMatchIsOnePublicTradeAndTwoPrivateFillsMakerFirst() {
         val translated =
             FeedTranslator(0, 0).translate(
                 ts,
                 listOf(
                     Accepted(3, 9, 42, Side.BUY, 101, false, 8),
-                    Matched(1, 7, 3, 9, Side.BUY, 100, 5),
-                    Matched(2, 8, 3, 9, Side.BUY, 101, 3),
+                    Matched(1, 7, 11, 3, 9, 42, Side.BUY, 100, 5),
+                    Matched(2, 8, 12, 3, 9, 42, Side.BUY, 101, 3),
                 ),
             )
 
-        assertEquals(listOf(OrderAccepted(1, ts, 9, 42, 3)), translated.account)
         assertEquals(
             listOf(TradeEvent(1, ts, 1, 3, Side.BUY, 100, 5), TradeEvent(2, ts, 2, 3, Side.BUY, 101, 3)),
             translated.market,
+        )
+        assertEquals(
+            listOf(
+                OrderAccepted(1, ts, 9, 42, 3, Side.BUY, 101, false, 8),
+                OrderFilled(2, ts, 7, 11, 1, Side.SELL, Liquidity.MAKER, 100, 5),
+                OrderFilled(3, ts, 9, 42, 3, Side.BUY, Liquidity.TAKER, 100, 5),
+                OrderFilled(4, ts, 8, 12, 2, Side.SELL, Liquidity.MAKER, 101, 3),
+                OrderFilled(5, ts, 9, 42, 3, Side.BUY, Liquidity.TAKER, 101, 3),
+            ),
+            translated.account,
+        )
+    }
+
+    @Test
+    fun selfTradeFillsTheSameUserTwice() {
+        val translated = FeedTranslator(0, 0).translate(ts, listOf(Matched(0, 7, 1, 1, 7, 2, Side.SELL, 100, 4)))
+
+        assertEquals(
+            listOf(
+                OrderFilled(1, ts, 7, 1, 0, Side.BUY, Liquidity.MAKER, 100, 4),
+                OrderFilled(2, ts, 7, 2, 1, Side.SELL, Liquidity.TAKER, 100, 4),
+            ),
+            translated.account,
         )
     }
 
@@ -73,16 +108,16 @@ class FeedTranslatorTest {
     }
 
     @Test
-    fun successfulCancelIsPublicAndFailedCancelIsPrivate() {
+    fun successfulCancelGoesToBothStreamsAndFailedCancelIsPrivate() {
         val translator = FeedTranslator(0, 0)
 
         val cancelled = translator.translate(ts, listOf(Cancelled(4, 9, 1, Side.SELL, 100, 5)))
         val failed = translator.translate(ts, listOf(CancelFailed(9, 2)))
 
         assertEquals(listOf(OrderDeleted(1, ts, 4)), cancelled.market)
-        assertTrue(cancelled.account.isEmpty())
+        assertEquals(listOf(OrderCancelled(1, ts, 9, 1, 4, 5)), cancelled.account)
         assertTrue(failed.market.isEmpty())
-        assertEquals(listOf(CancelRejected(1, ts, 9, 2)), failed.account)
+        assertEquals(listOf(CancelRejected(2, ts, 9, 2)), failed.account)
     }
 
     @Test
@@ -92,16 +127,19 @@ class FeedTranslatorTest {
         translator.translate(ts, listOf(Deposited(7, Asset.QUOTE, 100), Deposited(9, Asset.BASE, 10)))
         translator.translate(ts, listOf(Accepted(0, 7, 1, Side.SELL, 100, false, 5)))
         val third =
-            translator.translate(ts + 1, listOf(Accepted(1, 9, 1, Side.BUY, 100, false, 5), Matched(0, 7, 1, 9, Side.BUY, 100, 5)))
+            translator.translate(
+                ts + 1,
+                listOf(Accepted(1, 9, 1, Side.BUY, 100, false, 5), Matched(0, 7, 1, 1, 9, 1, Side.BUY, 100, 5)),
+            )
 
-        assertEquals(listOf(4L), third.account.map { it.seq() })
+        assertEquals(listOf(4L, 5L, 6L), third.account.map { it.seq() })
         assertEquals(listOf(1L), third.market.map { it.seq() })
         assertEquals(ts + 1, third.market.single().timestamp())
     }
 
     @Test
     fun eventsAtOrBelowTheWatermarksAreDropped() {
-        val translator = FeedTranslator(1, 2)
+        val translator = FeedTranslator(1, 4)
 
         val first =
             translator.translate(
@@ -110,14 +148,15 @@ class FeedTranslatorTest {
                     Deposited(7, Asset.QUOTE, 100),
                     Deposited(9, Asset.BASE, 10),
                     Accepted(0, 7, 1, Side.SELL, 100, false, 5),
-                    Matched(9, 9, 0, 7, Side.SELL, 100, 5),
+                    Matched(9, 9, 3, 0, 7, 1, Side.SELL, 100, 5),
                 ),
             )
         val second = translator.translate(ts, listOf(Cancelled(1, 9, 3, Side.BUY, 100, 1)))
 
         assertTrue(first.market.isEmpty())
-        assertEquals(listOf(3L), first.account.map { it.seq() })
+        assertEquals(listOf(5L), first.account.map { it.seq() })
         assertEquals(listOf(OrderDeleted(2, ts, 1)), second.market)
+        assertEquals(listOf(OrderCancelled(6, ts, 9, 3, 1, 1)), second.account)
     }
 
     @Test
@@ -127,7 +166,7 @@ class FeedTranslatorTest {
 
         val translated = translator.translate(ts, listOf(Deposited(7, Asset.QUOTE, 100), Cancelled(1, 7, 1, Side.SELL, 100, 1)))
 
-        assertEquals(listOf(1L), translated.account.map { it.seq() })
+        assertEquals(listOf(1L, 2L), translated.account.map { it.seq() })
         assertEquals(listOf(1L), translated.market.map { it.seq() })
     }
 
@@ -138,7 +177,7 @@ class FeedTranslatorTest {
                 ts,
                 listOf(
                     Accepted(3, 9, 42, Side.BUY, 101, false, 8),
-                    Matched(1, 7, 3, 9, Side.BUY, 100, 5),
+                    Matched(1, 7, 11, 3, 9, 42, Side.BUY, 100, 5),
                     Rested(3, 9, 42, Side.BUY, 101, 3),
                 ),
             )

@@ -71,8 +71,26 @@ class OrderServiceTest {
         return facts.stream().filter(type::isInstance).map(type::cast).toList();
     }
 
-    private static List<Matched> matches(List<Fact> facts) {
-        return only(Matched.class, facts);
+    private record Match(
+            long makerOrderId,
+            long makerUserId,
+            long takerOrderId,
+            long takerUserId,
+            Side takerSide,
+            long price,
+            long quantity) {}
+
+    private static List<Match> matches(List<Fact> facts) {
+        return only(Matched.class, facts).stream()
+                .map(m -> new Match(
+                        m.makerOrderId(),
+                        m.makerUserId(),
+                        m.takerOrderId(),
+                        m.takerUserId(),
+                        m.takerSide(),
+                        m.price(),
+                        m.quantity()))
+                .toList();
     }
 
     private static PlaceOrderCommand sell(long userId, long price, long quantity) {
@@ -95,9 +113,9 @@ class OrderServiceTest {
         return new PlaceOrderCommand(userId, CLIENT_ORDER_IDS.getAndIncrement(), side, 0, true, quantity);
     }
 
-    private static List<List<Matched>> probeSequence(OrderService service, RecordingOutput output)
+    private static List<List<Match>> probeSequence(OrderService service, RecordingOutput output)
             throws InterruptedException {
-        var probes = new ArrayList<List<Matched>>();
+        var probes = new ArrayList<List<Match>>();
         submit(service, buy(6, 99, 3), 21);
         probes.add(matches(output.drain()));
         submit(service, buy(7, 101, 4), 22);
@@ -132,7 +150,7 @@ class OrderServiceTest {
 
         submit(service, sell(7, 100, 5), 10);
         submit(service, buy(9, 100, 5), 11);
-        assertEquals(List.of(new Matched(0, 7, 1, 9, Side.BUY, 100, 5)), matches(output.drain()));
+        assertEquals(List.of(new Match(0, 7, 1, 9, Side.BUY, 100, 5)), matches(output.drain()));
 
         assertEquals(SEED + 500, service.ledger().cashOf(7));
         assertEquals(SEED - 5, service.ledger().assetOf(7));
@@ -146,13 +164,15 @@ class OrderServiceTest {
         var output = new RecordingOutput();
         var service = new OrderService(new RecordingCommandLog(), output);
         seed(service, 0, 7, 9);
-        submit(service, sell(7, 100, 5), 10);
+        submit(service, sell(7, 100, 5, 4), 10);
         output.drain();
 
         submit(service, buy(9, 100, 5, 1), 11);
 
         assertEquals(
-                List.of(new Accepted(1, 9, 1, Side.BUY, 100, false, 5), new Matched(0, 7, 1, 9, Side.BUY, 100, 5)),
+                List.of(
+                        new Accepted(1, 9, 1, Side.BUY, 100, false, 5),
+                        new Matched(0, 7, 4, 1, 9, 1, Side.BUY, 100, 5)),
                 output.drain());
         service.close();
     }
@@ -162,7 +182,7 @@ class OrderServiceTest {
         var output = new RecordingOutput();
         var service = new OrderService(new RecordingCommandLog(), output);
         seed(service, 0, 7, 9);
-        submit(service, sell(7, 100, 5), 10);
+        submit(service, sell(7, 100, 5, 4), 10);
         output.drain();
 
         submit(service, buy(9, 100, 8, 1), 11);
@@ -170,7 +190,7 @@ class OrderServiceTest {
         assertEquals(
                 List.of(
                         new Accepted(1, 9, 1, Side.BUY, 100, false, 8),
-                        new Matched(0, 7, 1, 9, Side.BUY, 100, 5),
+                        new Matched(0, 7, 4, 1, 9, 1, Side.BUY, 100, 5),
                         new Rested(1, 9, 1, Side.BUY, 100, 3)),
                 output.drain());
         assertEquals(SEED - 800, service.ledger().cashOf(9));
@@ -185,7 +205,7 @@ class OrderServiceTest {
 
         submit(service, sell(7, 100, 5), 10);
         submit(service, buy(9, 105, 5), 11);
-        assertEquals(List.of(new Matched(0, 7, 1, 9, Side.BUY, 100, 5)), matches(output.drain()));
+        assertEquals(List.of(new Match(0, 7, 1, 9, Side.BUY, 100, 5)), matches(output.drain()));
 
         assertEquals(SEED - 500, service.ledger().cashOf(9));
         assertEquals(SEED + 5, service.ledger().assetOf(9));
@@ -230,7 +250,7 @@ class OrderServiceTest {
         assertEquals(SEED - 1000, service.ledger().cashOf(9));
 
         submit(service, sell(7, 100, 6), 11);
-        assertEquals(List.of(new Matched(0, 9, 1, 7, Side.SELL, 100, 6)), matches(output.drain()));
+        assertEquals(List.of(new Match(0, 9, 1, 7, Side.SELL, 100, 6)), matches(output.drain()));
 
         submit(service, new CancelOrderCommand(9, 1), 12);
         assertEquals(List.of(new Cancelled(0, 9, 1, Side.BUY, 100, 4)), output.drain());
@@ -247,7 +267,7 @@ class OrderServiceTest {
 
         submit(service, buy(9, 100, 5), 10);
         submit(service, market(7, Side.SELL, 8), 11);
-        assertEquals(List.of(new Matched(0, 9, 1, 7, Side.SELL, 100, 5)), matches(output.drain()));
+        assertEquals(List.of(new Match(0, 9, 1, 7, Side.SELL, 100, 5)), matches(output.drain()));
 
         assertEquals(SEED - 5, service.ledger().assetOf(7));
         assertEquals(SEED + 500, service.ledger().cashOf(7));
@@ -264,7 +284,7 @@ class OrderServiceTest {
         submit(service, sell(8, 101, 5), 11);
         submit(service, market(9, Side.BUY, 8), 12);
         assertEquals(
-                List.of(new Matched(0, 7, 2, 9, Side.BUY, 100, 5), new Matched(1, 8, 2, 9, Side.BUY, 101, 3)),
+                List.of(new Match(0, 7, 2, 9, Side.BUY, 100, 5), new Match(1, 8, 2, 9, Side.BUY, 101, 3)),
                 matches(output.drain()));
 
         assertEquals(SEED - 803, service.ledger().cashOf(9));
@@ -321,7 +341,7 @@ class OrderServiceTest {
         assertEquals(SEED - 500, service.ledger().cashOf(9));
 
         submit(service, sell(7, 100, 10), 12);
-        assertEquals(List.of(new Matched(0, 9, 2, 7, Side.SELL, 100, 5)), matches(output.drain()));
+        assertEquals(List.of(new Match(0, 9, 2, 7, Side.SELL, 100, 5)), matches(output.drain()));
         service.close();
     }
 
@@ -453,7 +473,7 @@ class OrderServiceTest {
             assertEquals(
                     List.of(Deposited.class, Accepted.class, Rested.class, Accepted.class, Matched.class),
                     facts.stream().map(Object::getClass).toList());
-            assertEquals(List.of(new Matched(0, 7, 1, 9, Side.BUY, 100, 5)), matches(facts));
+            assertEquals(List.of(new Match(0, 7, 1, 9, Side.BUY, 100, 5)), matches(facts));
             assertEquals(12, service.lastSourceOffset());
             service.close();
         }
@@ -472,7 +492,7 @@ class OrderServiceTest {
 
             var facts = output.drain();
             assertEquals(55, assertInstanceOf(Rejected.class, facts.getFirst()).userId());
-            assertEquals(List.of(new Matched(1, 7, 2, 9, Side.BUY, 100, 5)), matches(facts));
+            assertEquals(List.of(new Match(1, 7, 2, 9, Side.BUY, 100, 5)), matches(facts));
             service.close();
         }
 
@@ -489,7 +509,7 @@ class OrderServiceTest {
             service.processBatch(List.of(sellJob, buyJob, cancelJob));
 
             var facts = output.drain();
-            assertEquals(List.of(new Matched(0, 7, 1, 9, Side.BUY, 100, 5)), matches(facts));
+            assertEquals(List.of(new Match(0, 7, 1, 9, Side.BUY, 100, 5)), matches(facts));
             assertEquals(new CancelFailed(9, 999), facts.getLast());
             assertEquals(12, service.lastSourceOffset());
             service.close();
@@ -512,7 +532,7 @@ class OrderServiceTest {
             var emitted = output.drainEmitted();
             assertEquals(2, emitted.size());
             assertEquals(
-                    List.of(new Matched(0, 7, 1, 9, Side.BUY, 100, 5)),
+                    List.of(new Match(0, 7, 1, 9, Side.BUY, 100, 5)),
                     matches(emitted.stream().flatMap(e -> e.facts().stream()).toList()));
             assertEquals(6, log.size());
             assertEquals(11, service.lastSourceOffset());
@@ -577,7 +597,7 @@ class OrderServiceTest {
 
             submit(service2, buy(9, 101, 10), 12);
             assertEquals(
-                    List.of(new Matched(0, 7, 2, 9, Side.BUY, 100, 5), new Matched(1, 8, 2, 9, Side.BUY, 101, 5)),
+                    List.of(new Match(0, 7, 2, 9, Side.BUY, 100, 5), new Match(1, 8, 2, 9, Side.BUY, 101, 5)),
                     matches(output.drain()));
             assertEquals(12, service2.lastSourceOffset());
             service2.close();
@@ -601,7 +621,7 @@ class OrderServiceTest {
             var service2 = new OrderService(log, output);
             assertEquals(12, service2.lastSourceOffset());
             var replayed = output.drain();
-            assertEquals(List.of(new Matched(0, 7, 1, 9, Side.BUY, 100, 5)), matches(replayed));
+            assertEquals(List.of(new Match(0, 7, 1, 9, Side.BUY, 100, 5)), matches(replayed));
             assertEquals(
                     55, assertInstanceOf(Rejected.class, replayed.getLast()).userId());
             assertEquals(cash7, service2.ledger().cashOf(7));
@@ -628,7 +648,7 @@ class OrderServiceTest {
             assertEquals(5, log.size());
 
             submit(service, buy(9, 100, 5), 11);
-            assertEquals(List.of(new Matched(0, 7, 1, 9, Side.BUY, 100, 5)), matches(output.drain()));
+            assertEquals(List.of(new Match(0, 7, 1, 9, Side.BUY, 100, 5)), matches(output.drain()));
 
             submit(service, buy(9, 100, 1), 12);
             assertTrue(matches(output.drain()).isEmpty());
@@ -636,7 +656,7 @@ class OrderServiceTest {
 
             var recoveredOutput = new RecordingOutput();
             var recovered = new OrderService(log, recoveredOutput);
-            assertEquals(List.of(new Matched(0, 7, 1, 9, Side.BUY, 100, 5)), matches(recoveredOutput.drain()));
+            assertEquals(List.of(new Match(0, 7, 1, 9, Side.BUY, 100, 5)), matches(recoveredOutput.drain()));
             submit(recovered, sell(7, 100, 5), 12);
             assertTrue(recoveredOutput.drain().isEmpty());
             assertEquals(7, log.size());
@@ -684,7 +704,7 @@ class OrderServiceTest {
             var replayedA = outputA.drain();
             assertEquals(replayedA, outputB.drain());
             assertEquals(
-                    List.of(new Matched(0, 1, 2, 3, Side.BUY, 100, 4), new Matched(0, 1, 3, 4, Side.BUY, 100, 1)),
+                    List.of(new Match(0, 1, 2, 3, Side.BUY, 100, 4), new Match(0, 1, 3, 4, Side.BUY, 100, 1)),
                     matches(replayedA).subList(0, 2));
 
             var probesA = probeSequence(serviceA, outputA);
