@@ -37,10 +37,6 @@ public final class Engine {
         };
     }
 
-    Ledger ledger() {
-        return ledger;
-    }
-
     private List<Fact> applyPlace(Order order) {
         if (isInvalid(order)) {
             return rejected(order, RejectReason.INVALID_ORDER);

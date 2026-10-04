@@ -30,19 +30,38 @@ reserve/release/settle mechanics in isolation: reserve failures leave state unch
 settle credits only the receiving legs, a self-trade nets to the starting point, a zero
 reservation succeeds without a wallet, release/settle without a wallet throw, and the
 `TouchedBalances` collector records each balance once in first-touch order.
-`EngineTest` drives the pure core directly — `engine.apply(record)` with no thread and no
-command log — and asserts whole fact lists the same way; it is the base the DST property
-tests will build on.
+`EngineTest` holds the exchange's scenarios — settlement, price improvement, NSF and
+`INVALID_ORDER`, cancels and their releases, market orders and expiry, duplicate
+`clientOrderId`s, deposits — and drives the pure core directly, with no thread and no
+command log: `engine.apply(record)` with explicit order ids and `clientOrderId`s, asserted
+as the whole fact list the command produces, `BalanceChanged` included. The fixture is
+the `Engine` alone plus stateless builders (`buy`/`sell`/`market`/`cancel`/`deposit`) that
+hide the zero `sourceOffset`/`timestamp` of a `WalRecord`, and `seed(users...)` that
+funds both assets. Balances are never read from the `Ledger`: a balance assertion is the
+`BalanceChanged` fact — once per touched `(userId, asset)`, after the command's other
+facts, in first-touch order — so every balance check also checks what the engine
+publishes. It is the base the DST property tests will build on.
+
+All three classes group their tests in `@Nested` classes named after the command or
+feature under test — `EngineTest` has `Deposits`, `Rejections`, `ClientOrderIds`,
+`LimitOrders`, `MarketOrders`, `Cancels`, in the order a command passes through the engine —
+so that the class carries the noun and the method the predicate, and the report reads as a
+sentence (`EngineTest > Cancels > ofUnknownClientOrderIdFail`). Grouping is naming only:
+one level deep, nested classes hold `@Test` methods and nothing else, the fixture and the
+builders live on the outer class, and no `@BeforeEach` seeds or places orders for a group —
+every test starts with its own `seed(...)` and setup lines. A group is run alone with
+`./gradlew :engine:test --tests "*EngineTest\$Cancels"`.
 
 ### Engine service — behavioral probing, hand-written doubles
 
-`OrderServiceTest` runs the real single-writer thread against test doubles:
+`OrderServiceTest` covers only what the shell adds — order-id assignment, batching,
+the offset watermark and recovery — and runs the real single-writer thread against
+test doubles:
 `RecordingCommandLog` (in-memory `CommandLog` that records appends, supports `size()`
 and `copy()`) and a `RecordingOutput` (`EngineOutput` that keeps every
-`emit(timestamp, facts)` call; `drainAll()` returns-and-clears the facts, `drain()` the
-same without `BalanceChanged` — so order and trade tests stay about orders and trades
-while balance scenarios assert `drainAll()` — and `drainEmitted()` the per-command
-envelopes with their timestamps). The futures are
+`emit(timestamp, facts)` call; `drainEmitted()` returns-and-clears the per-command
+envelopes with their timestamps, `drainAll()` the facts flattened). Commands carry
+explicit `clientOrderId`s, so expected facts are written out in full. The futures are
 `CompletableFuture<Void>` — pure completion barriers — so all assertions read the facts,
 i.e. the same channel production uses. `seq`, watermarks and the fact → event mapping
 are not the engine's concern ([ADR-0009](adr/0009-engine-emits-facts-wire-is-a-projection.md));
@@ -55,28 +74,27 @@ drain) that `.join()`-per-command submission can never produce.
 The distinctive convention is the **probe pattern**: internal state (book contents,
 watermark, id counter) is never inspected directly. Instead the test submits a *probe
 order* that would cross with the state under question and asserts on the resulting
-trades — e.g. "after cancel, a crossing buy trades nothing" proves the cancel removed
-the resting order. The ledger analogue: deposit `Long.MAX_VALUE`, recover, then probe
-with a further deposit — `DepositFailed` (overflow) proves the balance survived.
-Recovery tests build state in one `OrderService`, `close()` it, open
-a second one on the same log, and probe the recovered instance. `recover()` emits
-**every replayed fact** into the test output — tests assert that list or `drain()` it
-before probing; the partial-loss cases (watermarks) belong to `FeedTranslatorTest`.
-Determinism is asserted by recovering two services from `log.copy()` and comparing
-replayed facts and full probe sequences; identical replay is asserted by writing with a
-ticking clock, recovering with a constant one, and comparing the per-command envelopes
-including timestamps.
+facts — in `EngineTest`, "after cancel, a crossing order rests instead of trading"
+proves the cancel removed the resting order; in `OrderServiceTest`, a crossing buy after
+recovery carries the next order id and matches both replayed asks, proving the id
+counter and the book were rebuilt. Recovery tests build state in one `OrderService`,
+`close()` it, open a second one on the same log, and probe the recovered instance.
+`recover()` emits **every replayed fact** into the test output — tests drain it before
+probing; the partial-loss cases (watermarks) belong to `FeedTranslatorTest`. Replay
+goes through the same `Engine.apply` as live processing, so there is no per-feature
+replay test: identical replay is asserted once, by writing with a ticking clock,
+recovering with a constant one, and comparing the per-command envelopes including
+timestamps; determinism by recovering two services from `log.copy()` and comparing
+replayed envelopes and a shared probe sequence.
 
 Async is handled by `submit(...).join()` — the future completes only after WAL append +
 match, so no sleeps or timeouts are needed at this layer.
 
 Since the ledger gates every place, **tests seed balances first**: the `seed(service,
 offset, userIds...)` helper deposits generous QUOTE+BASE per user at offsets `0..9`, and
-orders start at offset 10 by convention. Balance assertions read
-`service.ledger().cashOf/assetOf(...)` directly — sanctioned reads (the future gateway
-projection uses the same API), not probe substitutes: settlement scenarios assert exact
-arithmetic (`SEED - 500` after buying 5 @ 100, price improvement refunded, remainder
-released on cancel), while book contents are still verified by probes.
+orders start at offset 10 by convention. `OrderService` exposes no ledger: a balance
+assertion is the `BalanceChanged` fact inside the command's envelope, exactly as in
+`EngineTest`, while book contents are still verified by probes.
 
 ### Adapter — real I/O, injected corruption
 
@@ -215,7 +233,7 @@ would leave the store's refs (and `isAuthenticated`) stale, because vueuse only 
 - Fact → event mapping, per-stream `seq`, watermark cut → `FeedTranslatorTest`
   (`:matching-service`, plain unit test).
 - Exchange semantics of one command, synchronously → `EngineTest`.
-- Single-writer semantics (WAL ordering, watermark, recovery, ledger) →
+- Single-writer semantics (WAL ordering, batching, watermark, order ids, recovery) →
   `OrderServiceTest` with `RecordingCommandLog` + probes.
 - A `CommandLog`/sink implementation → adapter test next to it, real I/O, `@TempDir`.
 - Kafka loop semantics (offsets, commits, redelivery) → `MatchingRunnerIntegrationTest`.

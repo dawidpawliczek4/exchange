@@ -4,7 +4,6 @@ import com.dawidpawliczek.contracts.command.CancelOrderCommand;
 import com.dawidpawliczek.contracts.command.DepositCommand;
 import com.dawidpawliczek.contracts.command.OrderCommand;
 import com.dawidpawliczek.contracts.command.PlaceOrderCommand;
-import com.dawidpawliczek.engine.domain.Ledger;
 import com.dawidpawliczek.engine.domain.Order;
 import com.dawidpawliczek.engine.ports.CommandLog;
 import com.dawidpawliczek.engine.ports.EngineOutput;
@@ -154,10 +153,6 @@ public final class OrderService {
             output.emit(s.record().timestamp(), engine.apply(s.record()));
             s.job().result().complete(null);
         }
-    }
-
-    Ledger ledger() {
-        return engine.ledger();
     }
 
     private void recover() {
