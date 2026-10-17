@@ -191,8 +191,9 @@ store's signed-in state goes stale.
 - Byte layouts are not pinned. Round-trips pass when a layout changes on both sides at
   once. Golden-byte fixtures would protect wire and journal compatibility.
 - The non-blocking submit on a full queue and the writer's fail-stop path are untested.
-- There are no property tests yet, though [ledger-design.md](ledger-design.md) commits to
-  them. The oracle is per-asset conservation after every command of a random sequence.
+- There are no property tests yet for the
+  [ledger's conservation](architecture.md#ledger). The oracle is per-asset conservation
+  after every command of a random sequence.
   Balances plus open-order reservations must equal accepted deposits. No negative balance
   and replay equivalence join it, and the book could gain a no-crossed-book property.
 - The candle rows have no pinning test. The slice test reads them back into the gateway's

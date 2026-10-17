@@ -8,9 +8,6 @@
   trust them, methodological findings, measurement backlog.
 - [testing.md](testing.md) — the test layers, per-layer conventions (probe pattern,
   hand-written doubles, Testcontainers), where a new test belongs, known gaps.
-- [ledger-design.md](ledger-design.md) — design for the settlement ledger (LED epic):
-  decisions L1–L8, invariants, new classes, `OrderService` changes, implementation
-  order.
 - [thesis-plan.md](thesis-plan.md) — the engineering-thesis plan this repo serves:
   scope, decisions R1–R20, schedule, cut order. Check it before proposing new scope.
 - [adr/](adr/README.md) — architecture decision records.

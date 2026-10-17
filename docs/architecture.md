@@ -143,8 +143,7 @@ the ledger or the wire.
 ### Ledger
 
 The ledger holds one cash and one token balance per user for the single spot pair. It
-runs inside the single-writer hot path ([ADR-0001](adr/0001-ledger-in-hot-path.md)); its
-design history is in [ledger-design.md](ledger-design.md).
+runs inside the single-writer hot path ([ADR-0001](adr/0001-ledger-in-hot-path.md)).
 
 A buy reserves cash at its limit price, and a market buy at the price the book quotes. A
 sell reserves tokens. A trade credits only the receiving legs, since the paying legs left
@@ -158,6 +157,9 @@ limit price over open orders. A missing wallet reads as balance zero. A failed
 reservation changes nothing. A release or settlement without a wallet is a bookkeeping
 bug and fail-stops the engine. Every mutation reports the user and asset it touched, which
 the engine turns into balance changes. The ledger has no clock and emits nothing itself.
+
+Money is conserved per asset: available balances plus open-order reservations equal
+accepted deposits after every command. No balance goes negative.
 
 ### Engine core and single-writer shell
 
