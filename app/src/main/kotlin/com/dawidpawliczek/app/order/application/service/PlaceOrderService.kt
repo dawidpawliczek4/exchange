@@ -3,6 +3,7 @@ package com.dawidpawliczek.app.order.application.service
 import com.dawidpawliczek.app.order.application.port.inbound.OrderUseCase
 import com.dawidpawliczek.app.order.application.port.outbound.OrderCommandPublisher
 import com.dawidpawliczek.contracts.command.CancelOrderCommand
+import com.dawidpawliczek.contracts.command.DepositCommand
 import com.dawidpawliczek.contracts.command.PlaceOrderCommand
 import org.springframework.stereotype.Service
 
@@ -22,6 +23,13 @@ class PlaceOrderService(
     }
 
     override fun cancelOrder(command: CancelOrderCommand) {
+        publisher.publish(command)
+    }
+
+    override fun deposit(command: DepositCommand) {
+        if (command.quantity <= 0) {
+            throw IllegalArgumentException("Invalid request")
+        }
         publisher.publish(command)
     }
 }

@@ -3,12 +3,15 @@ package com.dawidpawliczek.app.order
 import com.dawidpawliczek.app.TestcontainersConfiguration
 import com.dawidpawliczek.app.auth.JwtService
 import com.dawidpawliczek.app.auth.user.User
+import com.dawidpawliczek.app.order.adapter.inbound.dto.DepositRequest
 import com.dawidpawliczek.app.order.adapter.inbound.dto.OrderRequest
 import com.dawidpawliczek.app.order.adapter.inbound.dto.PlaceOrderResponse
 import com.dawidpawliczek.app.order.application.port.outbound.OrderCommandPublisher
 import com.dawidpawliczek.app.order.application.service.ClientOrderIds
+import com.dawidpawliczek.contracts.Asset
 import com.dawidpawliczek.contracts.Side
 import com.dawidpawliczek.contracts.command.CancelOrderCommand
+import com.dawidpawliczek.contracts.command.DepositCommand
 import com.dawidpawliczek.contracts.command.PlaceOrderCommand
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -130,6 +133,63 @@ class OrderControllerTest {
         client
             .delete()
             .uri("/order/7")
+            .exchange()
+            .expectStatus()
+            .isUnauthorized()
+
+        verifyNoInteractions(publisher)
+    }
+
+    @Test
+    fun publishesDepositForAuthenticatedUser() {
+        client
+            .post()
+            .uri("/order/deposit")
+            .header("Authorization", "Bearer ${tokenFor(42L)}")
+            .body(DepositRequest(Asset.QUOTE, 1000))
+            .exchange()
+            .expectStatus()
+            .isAccepted()
+            .expectBody()
+            .isEmpty()
+
+        verify(publisher).publish(DepositCommand(42, Asset.QUOTE, 1000))
+    }
+
+    @Test
+    fun rejectsNonPositiveDeposit() {
+        client
+            .post()
+            .uri("/order/deposit")
+            .header("Authorization", "Bearer ${tokenFor(42L)}")
+            .body(DepositRequest(Asset.BASE, 0))
+            .exchange()
+            .expectStatus()
+            .isBadRequest()
+
+        verifyNoInteractions(publisher)
+    }
+
+    @Test
+    fun rejectsDepositOfUnknownAsset() {
+        client
+            .post()
+            .uri("/order/deposit")
+            .header("Authorization", "Bearer ${tokenFor(42L)}")
+            .body(mapOf("asset" to "GOLD", "quantity" to 1000))
+            .exchange()
+            .expectStatus()
+            .isBadRequest()
+
+        verifyNoInteractions(publisher)
+    }
+
+    @Test
+    fun rejectsUnauthenticatedDeposit() {
+        client
+            .post()
+            .uri("/order/deposit")
+            .body(DepositRequest(Asset.QUOTE, 1000))
             .exchange()
             .expectStatus()
             .isUnauthorized()

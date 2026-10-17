@@ -51,6 +51,12 @@ TOKEN=$(curl -sX POST localhost:8080/auth/credentials/register \
   -H 'Content-Type: application/json' \
   -d '{"email":"trader@example.com","password":"password123"}' | jq -r .accessToken)
 
+# Fund that user with both assets
+for asset in QUOTE BASE; do
+  curl -X POST localhost:8080/order/deposit -H "Authorization: Bearer $TOKEN" \
+    -H 'Content-Type: application/json' -d "{\"asset\":\"$asset\",\"quantity\":1000000}"
+done
+
 # POST two crossing orders as that user (self-trade; register a second user for real maker/taker)
 curl -X POST localhost:8080/order -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' -d '{"side":"BUY","price":100,"market":false,"quantity":5}'

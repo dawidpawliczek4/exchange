@@ -250,10 +250,11 @@ liveness.
 
 ### Orders and auth
 
-The gateway publishes place and cancel commands to the commands topic. A place returns
-202 before the command is durable; acknowledgement after durability is planned as thesis
-decision D10. A place without a client order id gets a random one below 2^53, so it
-survives a JavaScript number. The response echoes the id so the caller can cancel.
+The gateway publishes place, cancel and deposit commands to the commands topic. Each
+returns 202 before the command is durable; acknowledgement after durability is planned as
+thesis decision D10. A place without a client order id gets a random one below 2^53, so it
+survives a JavaScript number. The response echoes the id so the caller can cancel. A
+deposit carries no id, so its response is empty and cannot be matched to its outcome.
 
 Auth is stateless JWT with the user id as subject. Register, login, refresh and logout
 are public. Order endpoints take the user id from the token, never from the body. Market

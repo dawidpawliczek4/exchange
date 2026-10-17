@@ -131,8 +131,8 @@ Kotlin test names are backtick sentences describing behaviour; Java tests use ca
 
 The end-to-end test boots the gateway with real Kafka and TimescaleDB and runs the
 matching service in-process. No image of the repo's own services is involved. The
-gateway has no deposit endpoint yet, so the test produces deposits straight to the
-commands topic. One partition keeps them ahead of the orders.
+test funds the user through the deposit endpoint. One partition keeps the deposits ahead
+of the orders.
 
 The flow registers over HTTP, seeds funds and opens the market-data WebSocket. It then
 posts crossing orders and asserts the added-order and trade frames with their exact key

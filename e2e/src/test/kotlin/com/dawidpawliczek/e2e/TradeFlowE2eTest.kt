@@ -6,15 +6,7 @@ import com.dawidpawliczek.app.auth.user.UserRepository
 import com.dawidpawliczek.app.marketData.application.model.Candle
 import com.dawidpawliczek.app.order.adapter.inbound.dto.PlaceOrderResponse
 import com.dawidpawliczek.contracts.Asset
-import com.dawidpawliczek.contracts.Topics
-import com.dawidpawliczek.contracts.command.CommandCodec
-import com.dawidpawliczek.contracts.command.DepositCommand
 import com.dawidpawliczek.matching.MatchingRunner
-import org.apache.kafka.clients.producer.KafkaProducer
-import org.apache.kafka.clients.producer.ProducerConfig
-import org.apache.kafka.clients.producer.ProducerRecord
-import org.apache.kafka.common.serialization.ByteArraySerializer
-import org.apache.kafka.common.serialization.StringSerializer
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -45,7 +37,6 @@ import org.testcontainers.utility.DockerImageName
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.ObjectMapper
 import java.nio.file.Path
-import java.util.Properties
 import java.util.concurrent.BlockingQueue
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
@@ -103,8 +94,7 @@ class TradeFlowE2eTest {
             runner.start()
 
             val tokens = register()
-            val userId = registeredUserId()
-            seedFunds(userId)
+            seedFunds(tokens.accessToken)
             val messages = LinkedBlockingQueue<String>()
             val session =
                 StandardWebSocketClient()
@@ -155,8 +145,7 @@ class TradeFlowE2eTest {
             runner.start()
 
             val tokens = register()
-            val userId = registeredUserId()
-            seedFunds(userId)
+            seedFunds(tokens.accessToken)
 
             val messages = LinkedBlockingQueue<String>()
             val session =
@@ -200,8 +189,6 @@ class TradeFlowE2eTest {
             .returnResult()
             .responseBody!!
 
-    private fun registeredUserId(): Long = userRepository.findAll().single().id
-
     private fun awaitCandle(tradeTimestamp: Long): Candle {
         val bucketStart = tradeTimestamp / 5_000 * 5_000
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
@@ -222,23 +209,17 @@ class TradeFlowE2eTest {
         }
     }
 
-    private fun seedFunds(userId: Long) {
-        KafkaProducer<String, ByteArray>(
-            Properties().apply {
-                put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, kafka.bootstrapServers)
-                put(ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer::class.java.name)
-                put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, ByteArraySerializer::class.java.name)
-            },
-        ).use { producer ->
-            for (asset in Asset.entries) {
-                producer
-                    .send(
-                        ProducerRecord(
-                            Topics.COMMANDS,
-                            CommandCodec.encode(DepositCommand(userId, asset, 1_000_000)),
-                        ),
-                    ).get()
-            }
+    private fun seedFunds(token: String) {
+        for (asset in Asset.entries) {
+            client
+                .post()
+                .uri("/order/deposit")
+                .header("Authorization", "Bearer $token")
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(mapOf("asset" to asset.name, "quantity" to 1_000_000))
+                .exchange()
+                .expectStatus()
+                .isAccepted()
         }
     }
 

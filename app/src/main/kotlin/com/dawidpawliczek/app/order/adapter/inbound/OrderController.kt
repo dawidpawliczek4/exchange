@@ -1,10 +1,12 @@
 package com.dawidpawliczek.app.order.adapter.inbound
 
+import com.dawidpawliczek.app.order.adapter.inbound.dto.DepositRequest
 import com.dawidpawliczek.app.order.adapter.inbound.dto.OrderRequest
 import com.dawidpawliczek.app.order.adapter.inbound.dto.PlaceOrderResponse
 import com.dawidpawliczek.app.order.application.port.inbound.OrderUseCase
 import com.dawidpawliczek.app.order.application.service.ClientOrderIds
 import com.dawidpawliczek.contracts.command.CancelOrderCommand
+import com.dawidpawliczek.contracts.command.DepositCommand
 import com.dawidpawliczek.contracts.command.PlaceOrderCommand
 import org.springframework.http.HttpStatus
 import org.springframework.security.core.annotation.AuthenticationPrincipal
@@ -51,6 +53,19 @@ class OrderController(
         CancelOrderCommand(
             userId,
             clientOrderId,
+        ),
+    )
+
+    @PostMapping("/deposit")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    fun deposit(
+        @AuthenticationPrincipal userId: Long,
+        @RequestBody depositRequest: DepositRequest,
+    ) = orderService.deposit(
+        DepositCommand(
+            userId,
+            depositRequest.asset,
+            depositRequest.quantity,
         ),
     )
 }
