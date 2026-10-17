@@ -35,13 +35,13 @@ class FeedTranslatorTest {
     private val ts = 1_000L
 
     @Test
-    fun depositsGoToTheAccountStreamWithTheirQuantity() {
+    fun depositsGoToTheAccountStreamWithTheirClientDepositIdAndQuantity() {
         val translated =
-            FeedTranslator(0, 0).translate(ts, listOf(Deposited(7, Asset.QUOTE, 100), DepositFailed(7, Asset.BASE, -1)))
+            FeedTranslator(0, 0).translate(ts, listOf(Deposited(7, 31, Asset.QUOTE, 100), DepositFailed(7, 32, Asset.BASE, -1)))
 
         assertTrue(translated.market.isEmpty())
         assertEquals(
-            listOf(DepositAccepted(1, ts, 7, Asset.QUOTE, 100), DepositRejected(2, ts, 7, Asset.BASE, -1)),
+            listOf(DepositAccepted(1, ts, 7, 31, Asset.QUOTE, 100), DepositRejected(2, ts, 7, 32, Asset.BASE, -1)),
             translated.account,
         )
     }
@@ -133,7 +133,7 @@ class FeedTranslatorTest {
     fun seqIsContiguousPerStreamAcrossCalls() {
         val translator = FeedTranslator(0, 0)
 
-        translator.translate(ts, listOf(Deposited(7, Asset.QUOTE, 100), Deposited(9, Asset.BASE, 10)))
+        translator.translate(ts, listOf(Deposited(7, 1, Asset.QUOTE, 100), Deposited(9, 1, Asset.BASE, 10)))
         translator.translate(ts, listOf(Accepted(0, 7, 1, Side.SELL, 100, false, 5)))
         val third =
             translator.translate(
@@ -154,8 +154,8 @@ class FeedTranslatorTest {
             translator.translate(
                 ts,
                 listOf(
-                    Deposited(7, Asset.QUOTE, 100),
-                    Deposited(9, Asset.BASE, 10),
+                    Deposited(7, 1, Asset.QUOTE, 100),
+                    Deposited(9, 1, Asset.BASE, 10),
                     Accepted(0, 7, 1, Side.SELL, 100, false, 5),
                     Matched(9, 9, 3, 0, 7, 1, Side.SELL, 100, 5),
                 ),
@@ -173,7 +173,7 @@ class FeedTranslatorTest {
         val translator = FeedTranslator(5, 5)
         translator.recovered()
 
-        val translated = translator.translate(ts, listOf(Deposited(7, Asset.QUOTE, 100), Cancelled(1, 7, 1, Side.SELL, 100, 1)))
+        val translated = translator.translate(ts, listOf(Deposited(7, 1, Asset.QUOTE, 100), Cancelled(1, 7, 1, Side.SELL, 100, 1)))
 
         assertEquals(listOf(1L, 2L), translated.account.map { it.seq() })
         assertEquals(listOf(1L), translated.market.map { it.seq() })

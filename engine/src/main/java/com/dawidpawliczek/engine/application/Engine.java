@@ -33,7 +33,7 @@ public final class Engine {
         return switch (record) {
             case PlaceRecord r -> applyPlace(r.order());
             case CancelRecord r -> applyCancel(r.clientOrderId(), r.userId());
-            case DepositRecord r -> applyDeposit(r.userId(), r.asset(), r.quantity());
+            case DepositRecord r -> applyDeposit(r.userId(), r.clientDepositId(), r.asset(), r.quantity());
         };
     }
 
@@ -126,13 +126,13 @@ public final class Engine {
         return withBalances(facts, touched);
     }
 
-    private List<Fact> applyDeposit(long userId, Asset asset, long quantity) {
+    private List<Fact> applyDeposit(long userId, long clientDepositId, Asset asset, long quantity) {
         var touched = new TouchedBalances();
         if (!ledger.deposit(userId, asset, quantity, touched)) {
-            return List.of(new DepositFailed(userId, asset, quantity));
+            return List.of(new DepositFailed(userId, clientDepositId, asset, quantity));
         }
         List<Fact> facts = new ArrayList<>();
-        facts.add(new Deposited(userId, asset, quantity));
+        facts.add(new Deposited(userId, clientDepositId, asset, quantity));
         return withBalances(facts, touched);
     }
 

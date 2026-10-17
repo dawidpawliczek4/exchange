@@ -46,12 +46,13 @@ class WalCodecTest {
 
     @Test
     void depositRoundTrip() {
-        var encoded = WalCodec.encodeDeposit(1, Asset.BASE, 1500, 7_000_000_123L, TS);
-        assertEquals(34, encoded.length);
+        var encoded = WalCodec.encodeDeposit(1, 88, Asset.BASE, 1500, 7_000_000_123L, TS);
+        assertEquals(42, encoded.length);
 
         var decoded = assertInstanceOf(DepositRecord.class, WalCodec.decode(encoded));
         assertEquals(1500, decoded.quantity());
         assertEquals(1, decoded.userId());
+        assertEquals(88, decoded.clientDepositId());
         assertEquals(Asset.BASE, decoded.asset());
         assertEquals(7_000_000_123L, decoded.sourceOffset());
         assertEquals(TS, decoded.timestamp());
@@ -67,8 +68,8 @@ class WalCodecTest {
                 WalCodec.encodeCancel(99, 1, 7_000_000_123L, TS),
                 WalCodec.encode(new CancelRecord(99, 1, 7_000_000_123L, TS)));
         assertArrayEquals(
-                WalCodec.encodeDeposit(1, Asset.BASE, 1500, 7_000_000_123L, TS),
-                WalCodec.encode(new DepositRecord(1, Asset.BASE, 1500, 7_000_000_123L, TS)));
+                WalCodec.encodeDeposit(1, 88, Asset.BASE, 1500, 7_000_000_123L, TS),
+                WalCodec.encode(new DepositRecord(1, 88, Asset.BASE, 1500, 7_000_000_123L, TS)));
     }
 
     @Test

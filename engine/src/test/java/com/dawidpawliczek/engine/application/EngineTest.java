@@ -31,8 +31,8 @@ class EngineTest {
 
     private void seed(long... userIds) {
         for (long userId : userIds) {
-            engine.apply(deposit(userId, Asset.QUOTE, SEED));
-            engine.apply(deposit(userId, Asset.BASE, SEED));
+            engine.apply(deposit(userId, 1, Asset.QUOTE, SEED));
+            engine.apply(deposit(userId, 2, Asset.BASE, SEED));
         }
     }
 
@@ -57,8 +57,8 @@ class EngineTest {
         return new CancelRecord(clientOrderId, userId, 0, 0);
     }
 
-    private static DepositRecord deposit(long userId, Asset asset, long quantity) {
-        return new DepositRecord(userId, asset, quantity, 0, 0);
+    private static DepositRecord deposit(long userId, long clientDepositId, Asset asset, long quantity) {
+        return new DepositRecord(userId, clientDepositId, asset, quantity, 0, 0);
     }
 
     @Nested
@@ -67,17 +67,19 @@ class EngineTest {
         @Test
         void creditReportsTheNewBalance() {
             assertEquals(
-                    List.of(new Deposited(7, Asset.QUOTE, 100), new BalanceChanged(7, Asset.QUOTE, 100)),
-                    engine.apply(deposit(7, Asset.QUOTE, 100)));
+                    List.of(new Deposited(7, 501, Asset.QUOTE, 100), new BalanceChanged(7, Asset.QUOTE, 100)),
+                    engine.apply(deposit(7, 501, Asset.QUOTE, 100)));
             assertEquals(
-                    List.of(new Deposited(7, Asset.QUOTE, 50), new BalanceChanged(7, Asset.QUOTE, 150)),
-                    engine.apply(deposit(7, Asset.QUOTE, 50)));
+                    List.of(new Deposited(7, 502, Asset.QUOTE, 50), new BalanceChanged(7, Asset.QUOTE, 150)),
+                    engine.apply(deposit(7, 502, Asset.QUOTE, 50)));
         }
 
         @Test
         void zeroOrNegativeQuantityFails() {
-            assertEquals(List.of(new DepositFailed(7, Asset.BASE, 0)), engine.apply(deposit(7, Asset.BASE, 0)));
-            assertEquals(List.of(new DepositFailed(7, Asset.BASE, -1)), engine.apply(deposit(7, Asset.BASE, -1)));
+            assertEquals(
+                    List.of(new DepositFailed(7, 503, Asset.BASE, 0)), engine.apply(deposit(7, 503, Asset.BASE, 0)));
+            assertEquals(
+                    List.of(new DepositFailed(7, 504, Asset.BASE, -1)), engine.apply(deposit(7, 504, Asset.BASE, -1)));
         }
     }
 

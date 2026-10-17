@@ -182,8 +182,8 @@ class MatchingRunnerIntegrationTest {
 
     private fun seeds() =
         arrayOf<OrderCommand>(
-            DepositCommand(1, Asset.BASE, 1_000_000),
-            DepositCommand(2, Asset.QUOTE, 1_000_000),
+            DepositCommand(1, 1, Asset.BASE, 1_000_000),
+            DepositCommand(2, 1, Asset.QUOTE, 1_000_000),
         )
 
     @Test
@@ -238,7 +238,7 @@ class MatchingRunnerIntegrationTest {
     @Test
     fun depositReachesAccountTopicKeyedByUser() {
         createTopics()
-        produceCommands(DepositCommand(42, Asset.QUOTE, 1000))
+        produceCommands(DepositCommand(42, 314, Asset.QUOTE, 1000))
 
         MatchingRunner(kafka.bootstrapServers, dir.resolve("journal.bin")).use { runner ->
             runner.start()
@@ -251,6 +251,7 @@ class MatchingRunnerIntegrationTest {
         assertEquals("42", key)
         val accepted = event as DepositAccepted
         assertEquals(42L, accepted.userId())
+        assertEquals(314L, accepted.clientDepositId())
         assertEquals(Asset.QUOTE, accepted.asset())
         assertEquals(1000L, accepted.quantity())
         assertEquals(1L, accepted.seq())
@@ -260,7 +261,7 @@ class MatchingRunnerIntegrationTest {
     @Test
     fun acceptedOrderReachesAccountTopicKeyedByUser() {
         createTopics()
-        produceCommands(DepositCommand(1, Asset.BASE, 10), PlaceOrderCommand(1, 77, Side.SELL, 100, false, 5))
+        produceCommands(DepositCommand(1, 1, Asset.BASE, 10), PlaceOrderCommand(1, 77, Side.SELL, 100, false, 5))
 
         MatchingRunner(kafka.bootstrapServers, dir.resolve("journal.bin")).use { runner ->
             runner.start()

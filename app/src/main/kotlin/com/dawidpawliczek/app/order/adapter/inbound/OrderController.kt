@@ -1,6 +1,7 @@
 package com.dawidpawliczek.app.order.adapter.inbound
 
 import com.dawidpawliczek.app.order.adapter.inbound.dto.DepositRequest
+import com.dawidpawliczek.app.order.adapter.inbound.dto.DepositResponse
 import com.dawidpawliczek.app.order.adapter.inbound.dto.OrderRequest
 import com.dawidpawliczek.app.order.adapter.inbound.dto.PlaceOrderResponse
 import com.dawidpawliczek.app.order.application.port.inbound.OrderUseCase
@@ -61,11 +62,16 @@ class OrderController(
     fun deposit(
         @AuthenticationPrincipal userId: Long,
         @RequestBody depositRequest: DepositRequest,
-    ) = orderService.deposit(
-        DepositCommand(
-            userId,
-            depositRequest.asset,
-            depositRequest.quantity,
-        ),
-    )
+    ): DepositResponse {
+        val clientDepositId = depositRequest.clientDepositId ?: clientOrderIds.next()
+        orderService.deposit(
+            DepositCommand(
+                userId,
+                clientDepositId,
+                depositRequest.asset,
+                depositRequest.quantity,
+            ),
+        )
+        return DepositResponse(clientDepositId)
+    }
 }

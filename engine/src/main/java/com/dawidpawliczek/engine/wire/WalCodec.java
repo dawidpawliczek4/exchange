@@ -12,19 +12,22 @@ public final class WalCodec {
     // cancel  (tag 0, 33B): [1B tag][8B sourceOffset][8B timestamp][8B clientOrderId][8B userId]
     // place   (tag 1, 59B): [1B tag][8B sourceOffset][8B timestamp][8B id][8B userId][8B clientOrderId][1B side][8B
     // price][1B market][8B quantity]
-    // deposit (tag 2, 34B): [1B tag][8B sourceOffset][8B timestamp][8B userId][1B asset][8B quantity]
+    // deposit (tag 2, 42B): [1B tag][8B sourceOffset][8B timestamp][8B userId][8B clientDepositId][1B asset][8B
+    // quantity]
     private static final byte TAG_CANCEL = 0;
     private static final byte TAG_PLACE = 1;
     private static final byte TAG_DEPOSIT = 2;
     private static final int CANCEL_SIZE = 1 + 8 + 8 + 8 + 8;
     private static final int PLACE_SIZE = 1 + 8 + 8 + 8 + 8 + 8 + 1 + 8 + 1 + 8;
-    private static final int DEPOSIT_SIZE = 1 + 8 + 8 + 8 + 1 + 8;
+    private static final int DEPOSIT_SIZE = 1 + 8 + 8 + 8 + 8 + 1 + 8;
 
     public static byte[] encode(WalRecord record) {
         return switch (record) {
             case PlaceRecord r -> encode(r.order(), r.sourceOffset(), r.timestamp());
             case CancelRecord r -> encodeCancel(r.clientOrderId(), r.userId(), r.sourceOffset(), r.timestamp());
-            case DepositRecord r -> encodeDeposit(r.userId(), r.asset(), r.quantity(), r.sourceOffset(), r.timestamp());
+            case DepositRecord r ->
+                encodeDeposit(
+                        r.userId(), r.clientDepositId(), r.asset(), r.quantity(), r.sourceOffset(), r.timestamp());
         };
     }
 
@@ -43,12 +46,14 @@ public final class WalCodec {
         return b.array();
     }
 
-    public static byte[] encodeDeposit(long userId, Asset asset, long quantity, long sourceOffset, long timestamp) {
+    public static byte[] encodeDeposit(
+            long userId, long clientDepositId, Asset asset, long quantity, long sourceOffset, long timestamp) {
         ByteBuffer b = ByteBuffer.allocate(DEPOSIT_SIZE);
         b.put(TAG_DEPOSIT);
         b.putLong(sourceOffset);
         b.putLong(timestamp);
         b.putLong(userId);
+        b.putLong(clientDepositId);
         b.put((byte) (asset == Asset.QUOTE ? 0 : 1));
         b.putLong(quantity);
         return b.array();
@@ -91,9 +96,10 @@ public final class WalCodec {
             }
             case TAG_DEPOSIT -> {
                 long userId = b.getLong();
+                long clientDepositId = b.getLong();
                 Asset asset = b.get() == 0 ? Asset.QUOTE : Asset.BASE;
                 long quantity = b.getLong();
-                yield new DepositRecord(userId, asset, quantity, sourceOffset, timestamp);
+                yield new DepositRecord(userId, clientDepositId, asset, quantity, sourceOffset, timestamp);
             }
             default -> throw new AssertionError(tag);
         };

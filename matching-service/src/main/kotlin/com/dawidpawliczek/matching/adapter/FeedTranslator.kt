@@ -52,11 +52,27 @@ class FeedTranslator(
         for (fact in facts) {
             when (fact) {
                 is Deposited -> {
-                    account += DepositAccepted(++accountSeq, timestamp, fact.userId(), fact.asset(), fact.quantity())
+                    account +=
+                        DepositAccepted(
+                            ++accountSeq,
+                            timestamp,
+                            fact.userId(),
+                            fact.clientDepositId(),
+                            fact.asset(),
+                            fact.quantity(),
+                        )
                 }
 
                 is DepositFailed -> {
-                    account += DepositRejected(++accountSeq, timestamp, fact.userId(), fact.asset(), fact.quantity())
+                    account +=
+                        DepositRejected(
+                            ++accountSeq,
+                            timestamp,
+                            fact.userId(),
+                            fact.clientDepositId(),
+                            fact.asset(),
+                            fact.quantity(),
+                        )
                 }
 
                 is Accepted -> {

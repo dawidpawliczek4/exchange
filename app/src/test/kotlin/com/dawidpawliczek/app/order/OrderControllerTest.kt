@@ -4,6 +4,7 @@ import com.dawidpawliczek.app.TestcontainersConfiguration
 import com.dawidpawliczek.app.auth.JwtService
 import com.dawidpawliczek.app.auth.user.User
 import com.dawidpawliczek.app.order.adapter.inbound.dto.DepositRequest
+import com.dawidpawliczek.app.order.adapter.inbound.dto.DepositResponse
 import com.dawidpawliczek.app.order.adapter.inbound.dto.OrderRequest
 import com.dawidpawliczek.app.order.adapter.inbound.dto.PlaceOrderResponse
 import com.dawidpawliczek.app.order.application.port.outbound.OrderCommandPublisher
@@ -141,19 +142,52 @@ class OrderControllerTest {
     }
 
     @Test
-    fun publishesDepositForAuthenticatedUser() {
+    fun publishesDepositWithProvidedClientDepositIdAndEchoesIt() {
         client
             .post()
             .uri("/order/deposit")
             .header("Authorization", "Bearer ${tokenFor(42L)}")
-            .body(DepositRequest(Asset.QUOTE, 1000))
+            .body(DepositRequest(Asset.QUOTE, 1000, clientDepositId = 2001))
             .exchange()
             .expectStatus()
             .isAccepted()
-            .expectBody()
-            .isEmpty()
+            .expectBody(DepositResponse::class.java)
+            .isEqualTo(DepositResponse(2001))
 
-        verify(publisher).publish(DepositCommand(42, Asset.QUOTE, 1000))
+        verify(publisher).publish(DepositCommand(42, 2001, Asset.QUOTE, 1000))
+    }
+
+    @Test
+    fun generatesClientDepositIdWhenAbsent() {
+        val response =
+            client
+                .post()
+                .uri("/order/deposit")
+                .header("Authorization", "Bearer ${tokenFor(42L)}")
+                .body(DepositRequest(Asset.QUOTE, 1000))
+                .exchange()
+                .expectStatus()
+                .isAccepted()
+                .expectBody(DepositResponse::class.java)
+                .returnResult()
+                .responseBody!!
+
+        assertTrue(response.clientDepositId in 1 until ClientOrderIds.MAX_EXCLUSIVE)
+        verify(publisher).publish(DepositCommand(42, response.clientDepositId, Asset.QUOTE, 1000))
+    }
+
+    @Test
+    fun rejectsNonPositiveClientDepositId() {
+        client
+            .post()
+            .uri("/order/deposit")
+            .header("Authorization", "Bearer ${tokenFor(42L)}")
+            .body(DepositRequest(Asset.QUOTE, 1000, clientDepositId = 0))
+            .exchange()
+            .expectStatus()
+            .isBadRequest()
+
+        verifyNoInteractions(publisher)
     }
 
     @Test

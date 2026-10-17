@@ -11,8 +11,8 @@ public final class AccountEventCodec {
     private AccountEventCodec() {}
 
     // seq(8) + timestamp(8) + type(1), followed by the type-specific body
-    // deposit accepted (type 0, 34B): [header][8B userId][1B asset][8B quantity]
-    // deposit rejected (type 1, 34B): [header][8B userId][1B asset][8B quantity]
+    // deposit accepted (type 0, 42B): [header][8B userId][8B clientDepositId][1B asset][8B quantity]
+    // deposit rejected (type 1, 42B): [header][8B userId][8B clientDepositId][1B asset][8B quantity]
     // order rejected   (type 2, 34B): [header][8B userId][8B clientOrderId][1B reason]
     // order accepted   (type 3, 59B): [header][8B userId][8B clientOrderId][8B orderId]
     //                                 [1B side][8B price][1B market][8B qty]
@@ -23,7 +23,7 @@ public final class AccountEventCodec {
     // order expired    (type 7, 49B): [header][8B userId][8B clientOrderId][8B orderId][8B expiredQty]
     // balance changed  (type 8, 34B): [header][8B userId][1B asset][8B balance]
     private static final int HEADER_SIZE = 8 + 8 + 1;
-    private static final int DEPOSIT_BODY_SIZE = 8 + 1 + 8;
+    private static final int DEPOSIT_BODY_SIZE = 8 + 8 + 1 + 8;
     private static final int ORDER_REJECTED_BODY_SIZE = 8 + 8 + 1;
     private static final int ORDER_ACCEPTED_BODY_SIZE = 8 + 8 + 8 + 1 + 8 + 1 + 8;
     private static final int CANCEL_REJECTED_BODY_SIZE = 8 + 8;
@@ -49,12 +49,14 @@ public final class AccountEventCodec {
             case DepositAccepted a -> {
                 b.put(TYPE_DEPOSIT_ACCEPTED);
                 b.putLong(a.userId());
+                b.putLong(a.clientDepositId());
                 b.put(assetByte(a.asset()));
                 b.putLong(a.quantity());
             }
             case DepositRejected r -> {
                 b.put(TYPE_DEPOSIT_REJECTED);
                 b.putLong(r.userId());
+                b.putLong(r.clientDepositId());
                 b.put(assetByte(r.asset()));
                 b.putLong(r.quantity());
             }
@@ -119,8 +121,10 @@ public final class AccountEventCodec {
         long timestamp = b.getLong();
         byte type = b.get();
         return switch (type) {
-            case TYPE_DEPOSIT_ACCEPTED -> new DepositAccepted(seq, timestamp, b.getLong(), asset(b.get()), b.getLong());
-            case TYPE_DEPOSIT_REJECTED -> new DepositRejected(seq, timestamp, b.getLong(), asset(b.get()), b.getLong());
+            case TYPE_DEPOSIT_ACCEPTED ->
+                new DepositAccepted(seq, timestamp, b.getLong(), b.getLong(), asset(b.get()), b.getLong());
+            case TYPE_DEPOSIT_REJECTED ->
+                new DepositRejected(seq, timestamp, b.getLong(), b.getLong(), asset(b.get()), b.getLong());
             case TYPE_ORDER_REJECTED ->
                 new OrderRejected(seq, timestamp, b.getLong(), b.getLong(), RejectReason.values()[b.get()]);
             case TYPE_ORDER_ACCEPTED ->

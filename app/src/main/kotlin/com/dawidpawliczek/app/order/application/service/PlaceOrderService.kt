@@ -27,7 +27,7 @@ class PlaceOrderService(
     }
 
     override fun deposit(command: DepositCommand) {
-        if (command.quantity <= 0) {
+        if (command.quantity <= 0 || command.clientDepositId <= 0) {
             throw IllegalArgumentException("Invalid request")
         }
         publisher.publish(command)

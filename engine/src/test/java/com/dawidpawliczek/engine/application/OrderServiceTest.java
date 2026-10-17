@@ -58,8 +58,8 @@ class OrderServiceTest {
 
     private static void seed(OrderService service, long offset, long... userIds) throws InterruptedException {
         for (long userId : userIds) {
-            submit(service, new DepositCommand(userId, Asset.QUOTE, SEED), offset++);
-            submit(service, new DepositCommand(userId, Asset.BASE, SEED), offset++);
+            submit(service, new DepositCommand(userId, 1, Asset.QUOTE, SEED), offset++);
+            submit(service, new DepositCommand(userId, 2, Asset.BASE, SEED), offset++);
         }
     }
 
@@ -108,7 +108,7 @@ class OrderServiceTest {
             seed(service, 0, 7, 9);
             output.drainAll();
 
-            var depositJob = job(new DepositCommand(42, Asset.QUOTE, 1000), 10);
+            var depositJob = job(new DepositCommand(42, 77, Asset.QUOTE, 1000), 10);
             var brokeJob = job(buy(55, 1, 100, 5), 11);
             var sellJob = job(sell(7, 1, 100, 5), 12);
             var buyJob = job(buy(9, 1, 100, 5), 13);
@@ -119,7 +119,9 @@ class OrderServiceTest {
             }
             assertEquals(
                     List.of(
-                            List.of(new Deposited(42, Asset.QUOTE, 1000), new BalanceChanged(42, Asset.QUOTE, 1000)),
+                            List.of(
+                                    new Deposited(42, 77, Asset.QUOTE, 1000),
+                                    new BalanceChanged(42, Asset.QUOTE, 1000)),
                             List.of(new Rejected(55, 1, RejectReason.NSF)),
                             List.of(
                                     new Accepted(1, 7, 1, Side.SELL, 100, false, 5),

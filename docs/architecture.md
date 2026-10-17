@@ -49,7 +49,7 @@ The first byte is the type tag.
 |---------|------|------|--------------------------------------------------------------------------------|
 | place   | 0    | 35B  | `[1B type][8B userId][8B clientOrderId][1B side][8B price][1B market][8B qty]` |
 | cancel  | 1    | 17B  | `[1B type][8B userId][8B clientOrderId]`                                       |
-| deposit | 2    | 18B  | `[1B type][8B userId][1B asset][8B quantity]`                                  |
+| deposit | 2    | 26B  | `[1B type][8B userId][8B clientDepositId][1B asset][8B quantity]`              |
 
 The client chooses the client order id, and the id names the order for its whole life
 ([ADR-0008](adr/0008-order-acknowledgements-and-client-order-id.md)). A place whose id is
@@ -80,8 +80,8 @@ header, then a body that depends on the type.
 
 | Event             | Type | Total | Body                                                                                 |
 |-------------------|------|-------|--------------------------------------------------------------------------------------|
-| `DepositAccepted` | 0    | 34B   | `[8B userId][1B asset][8B quantity]`                                                 |
-| `DepositRejected` | 1    | 34B   | `[8B userId][1B asset][8B quantity]`                                                 |
+| `DepositAccepted` | 0    | 42B   | `[8B userId][8B clientDepositId][1B asset][8B quantity]`                             |
+| `DepositRejected` | 1    | 42B   | `[8B userId][8B clientDepositId][1B asset][8B quantity]`                             |
 | `OrderRejected`   | 2    | 34B   | `[8B userId][8B clientOrderId][1B reason]`                                           |
 | `OrderAccepted`   | 3    | 59B   | `[8B userId][8B clientOrderId][8B orderId][1B side][8B price][1B market][8B qty]`    |
 | `CancelRejected`  | 4    | 33B   | `[8B userId][8B clientOrderId]`                                                      |
@@ -107,8 +107,8 @@ yields one fill per party, maker first, with that party's own ids, side and liqu
 flag. A fill carries no counterparty and no remaining quantity. A market order is
 immediate-or-cancel, and its unfilled remainder yields an expiry
 ([ADR-0012](adr/0012-market-orders-expire-and-balances-are-published.md)). An accepted
-quantity therefore equals its fills plus its expired quantity. Deposits echo their
-quantity.
+quantity therefore equals its fills plus its expired quantity. Deposits echo their client
+deposit id and quantity.
 
 A balance change carries the available balance of one asset after a command. A command
 emits one per user and asset it touched, after its other events, in first-touch order.
@@ -208,7 +208,7 @@ The first byte is the record kind.
 |---------|-----|------|---------------------------------------------------------------------------------------------------------------------|
 | cancel  | 0   | 33B  | `[1B tag][8B sourceOffset][8B timestamp][8B clientOrderId][8B userId]`                                              |
 | place   | 1   | 59B  | `[1B tag][8B sourceOffset][8B timestamp][8B id][8B userId][8B clientOrderId][1B side][8B price][1B market][8B qty]` |
-| deposit | 2   | 34B  | `[1B tag][8B sourceOffset][8B timestamp][8B userId][1B asset][8B quantity]`                                         |
+| deposit | 2   | 42B  | `[1B tag][8B sourceOffset][8B timestamp][8B userId][8B clientDepositId][1B asset][8B quantity]`                     |
 
 Every record carries the Kafka offset of its command and the timestamp the writer sampled
 for it. An unknown kind fails loud. The WAL file frames each record with a length and a
@@ -252,9 +252,10 @@ liveness.
 
 The gateway publishes place, cancel and deposit commands to the commands topic. Each
 returns 202 before the command is durable; acknowledgement after durability is planned as
-thesis decision D10. A place without a client order id gets a random one below 2^53, so it
-survives a JavaScript number. The response echoes the id so the caller can cancel. A
-deposit carries no id, so its response is empty and cannot be matched to its outcome.
+thesis decision D10. A place or deposit without a client id gets a random one below 2^53,
+so it survives a JavaScript number. The response echoes the id, so the caller can cancel
+an order or match a deposit to its outcome
+([ADR-0014](adr/0014-deposits-carry-a-client-deposit-id-for-correlation-only.md)).
 
 Auth is stateless JWT with the user id as subject. Register, login, refresh and logout
 are public. Order endpoints take the user id from the token, never from the body. Market

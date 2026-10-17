@@ -139,7 +139,13 @@ public final class OrderService {
                                     job.sourceOffset(),
                                     timestamp);
                         case DepositCommand c ->
-                            new DepositRecord(c.userId(), c.asset(), c.quantity(), job.sourceOffset(), timestamp);
+                            new DepositRecord(
+                                    c.userId(),
+                                    c.clientDepositId(),
+                                    c.asset(),
+                                    c.quantity(),
+                                    job.sourceOffset(),
+                                    timestamp);
                     };
             commandLog.append(WalCodec.encode(record));
             staged.add(new Staged(job, record));

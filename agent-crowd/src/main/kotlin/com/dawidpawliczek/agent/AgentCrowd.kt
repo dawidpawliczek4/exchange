@@ -65,8 +65,8 @@ private class ZeroIntelligenceBot(
     private var nextClientOrderId = 1L
 
     fun run(producer: KafkaProducer<String, ByteArray>) {
-        send(producer, DepositCommand(userId, Asset.QUOTE, CASH_PER_BOT))
-        send(producer, DepositCommand(userId, Asset.BASE, ASSET_PER_BOT))
+        send(producer, DepositCommand(userId, 1, Asset.QUOTE, CASH_PER_BOT))
+        send(producer, DepositCommand(userId, 2, Asset.BASE, ASSET_PER_BOT))
         while (!Thread.currentThread().isInterrupted) {
             send(producer, nextOrder())
             Thread.sleep(random.nextLong(50, 500))

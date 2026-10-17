@@ -13,13 +13,13 @@ class AccountEventCodecTest {
 
     @Test
     void depositAcceptedRoundTrip() {
-        var event = new DepositAccepted(7, 1_700_000_000_000L, 42, Asset.QUOTE, 1000);
+        var event = new DepositAccepted(7, 1_700_000_000_000L, 42, 9001, Asset.QUOTE, 1000);
         assertEquals(event, AccountEventCodec.decode(AccountEventCodec.encode(event)));
     }
 
     @Test
     void depositRejectedRoundTrip() {
-        var event = new DepositRejected(8, 1_700_000_000_001L, 42, Asset.BASE, -5);
+        var event = new DepositRejected(8, 1_700_000_000_001L, 42, 9002, Asset.BASE, -5);
         assertEquals(event, AccountEventCodec.decode(AccountEventCodec.encode(event)));
     }
 
@@ -91,8 +91,8 @@ class AccountEventCodecTest {
 
     @Test
     void sizesArePerType() {
-        assertEquals(34, AccountEventCodec.encode(new DepositAccepted(1, 0, 42, Asset.QUOTE, 1)).length);
-        assertEquals(34, AccountEventCodec.encode(new DepositRejected(1, 0, 42, Asset.BASE, 1)).length);
+        assertEquals(42, AccountEventCodec.encode(new DepositAccepted(1, 0, 42, 1, Asset.QUOTE, 1)).length);
+        assertEquals(42, AccountEventCodec.encode(new DepositRejected(1, 0, 42, 1, Asset.BASE, 1)).length);
         assertEquals(34, AccountEventCodec.encode(new OrderRejected(1, 0, 42, 1, RejectReason.NSF)).length);
         assertEquals(59, AccountEventCodec.encode(new OrderAccepted(1, 0, 42, 1, 2, Side.BUY, 1, false, 1)).length);
         assertEquals(33, AccountEventCodec.encode(new CancelRejected(1, 0, 42, 1)).length);
