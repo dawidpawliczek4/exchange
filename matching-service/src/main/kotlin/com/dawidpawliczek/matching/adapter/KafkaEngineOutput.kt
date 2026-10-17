@@ -18,10 +18,10 @@ class KafkaEngineOutput(
     ) {
         val translated = translator.translate(timestamp, facts)
         for (event in translated.market) {
-            kafkaProducer.send(ProducerRecord(Topics.MARKET, MARKET_KEY, MarketEventCodec.encode(event)))
+            kafkaProducer.send(ProducerRecord(Topics.EVENTS_MARKET, MARKET_KEY, MarketEventCodec.encode(event)))
         }
         for (event in translated.account) {
-            kafkaProducer.send(ProducerRecord(Topics.ACCOUNT, event.userId().toString(), AccountEventCodec.encode(event)))
+            kafkaProducer.send(ProducerRecord(Topics.EVENTS_ACCOUNT, event.userId().toString(), AccountEventCodec.encode(event)))
         }
     }
 

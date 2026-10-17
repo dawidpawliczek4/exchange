@@ -65,8 +65,8 @@ class MatchingRunnerIntegrationTest {
                 .createTopics(
                     listOf(
                         NewTopic(Topics.COMMANDS, 1, 1),
-                        NewTopic(Topics.MARKET, 1, 1),
-                        NewTopic(Topics.ACCOUNT, 1, 1),
+                        NewTopic(Topics.EVENTS_MARKET, 1, 1),
+                        NewTopic(Topics.EVENTS_ACCOUNT, 1, 1),
                     ),
                 ).all()
                 .get()
@@ -119,7 +119,7 @@ class MatchingRunnerIntegrationTest {
                 put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest")
             },
         ).use { consumer ->
-            consumer.assign(listOf(TopicPartition(Topics.MARKET, 0)))
+            consumer.assign(listOf(TopicPartition(Topics.EVENTS_MARKET, 0)))
             consumer.seekToBeginning(consumer.assignment())
             val events = mutableListOf<MarketEvent>()
             val deadline = System.currentTimeMillis() + 10_000
@@ -142,7 +142,7 @@ class MatchingRunnerIntegrationTest {
                 put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest")
             },
         ).use { consumer ->
-            consumer.assign(listOf(TopicPartition(Topics.ACCOUNT, 0)))
+            consumer.assign(listOf(TopicPartition(Topics.EVENTS_ACCOUNT, 0)))
             consumer.seekToBeginning(consumer.assignment())
             val events = mutableListOf<Pair<String, AccountEvent>>()
             val deadline = System.currentTimeMillis() + 10_000

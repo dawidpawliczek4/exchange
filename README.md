@@ -22,7 +22,7 @@ I wanted to understand two things:
 | `:benchmark`        | Java + JMH           | Measures the engine.              |
 | `:e2e`              | Kotlin               | Full-stack test (Testcontainers). |
 
-Orders flow `gateway → orders.commands → matching-service → market.events → gateway`. The gateway
+Orders flow `gateway → commands → matching-service → events.market → gateway`. The gateway
 validates and publishes; the matching service consumes commands, matches them in the engine, and
 publishes the trades back; the gateway fans those out over WebSocket.
 

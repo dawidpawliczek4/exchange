@@ -109,9 +109,9 @@ corrupt or incomplete frame, keep everything before it.
 `KafkaContainer`), creates the topics through `Admin`, and drives a real `MatchingRunner`
 with a real journal. Its signature move is simulating a **lost offset commit**: run the
 runner, then `alterConsumerGroupOffsets` back to 0 behind its back, restart the runner on
-the same journal, and assert (by reading all of `market.events`) that no duplicate trades
+the same journal, and assert (by reading all of `events.market`) that no duplicate trades
 were published — the WAL watermark test at system level. Trade tests prepend seed
-deposits (`seeds()`); an NSF case asserts the `OrderRejected` lands on `account.events`
+deposits (`seeds()`); an NSF case asserts the `OrderRejected` lands on `events.account`
 keyed by the user and no trade is published, and a crossing pair asserts each party gets
 its own `OrderFilled` (maker first) and then the touched `BalanceChanged`s, keyed by
 each `userId`.
@@ -167,7 +167,7 @@ camelCase.
 containers and runs `MatchingRunner` **in-process** (`.use { }` for lifecycle) — no
 Docker images of our own services are involved. Because the gateway has no deposit
 endpoint yet, `seedFunds(userId)` produces `DepositCommand`s straight to
-`orders.commands` with a raw producer — single-partition ordering guarantees they apply
+`commands` with a raw producer — single-partition ordering guarantees they apply
 before the orders. Flow: register over HTTP → JWT → seed → open
 the `/marketdata` WebSocket → post crossing orders → assert the `orderAdded` and `trade`
 frames arrive on the socket, each with its exact key set (the pin on the public JSON, and

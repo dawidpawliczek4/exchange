@@ -16,9 +16,9 @@ class KafkaTopicConfig {
             .build()
 
     @Bean
-    fun tradesTopic() =
+    fun marketEventsTopic() =
         TopicBuilder
-            .name(Topics.MARKET)
+            .name(Topics.EVENTS_MARKET)
             .partitions(1)
             .replicas(1)
             .build()

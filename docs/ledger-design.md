@@ -13,7 +13,7 @@ Scope: **spot MVP** — margin, liquidations, and the backstop arrive with the p
 > (reserve subtracts from the balance, release adds back), taking L3's "the book is the
 > reservation registry" literally; I3 becomes a cross-system conservation check instead
 > of a per-account aggregate comparison. (3) **`OrderRejected` is an `AccountEvent` on
-> `account.events`** (resolving §9's open question), not a `MarketEvent`; there is no
+> `events.account`** (resolving §9's open question), not a `MarketEvent`; there is no
 > `BalanceChangedEvent` yet (LED-4). Treasury/mint (L7) and the gateway seed (L8) are
 > still open; deposits currently mint from outside.
 >

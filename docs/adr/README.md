@@ -4,6 +4,10 @@ Numbered, immutable records of load-bearing decisions. A superseded decision get
 ADR pointing back, not an edit. Records marked *backfilled* document decisions made
 before the log existed.
 
+Topics were renamed in 2026-10 (`orders.commands` → `commands`, `market.events` →
+`events.market`, `account.events` → `events.account`); ADR bodies keep the names current at
+their decision date.
+
 | ADR                                                             | Decision                                                                                                                                                | Status                                                                               |
 |-----------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------|
 | [0001](0001-ledger-in-hot-path.md)                              | Ledger (balances) in the engine hot path                                                                                                                | accepted                                                                             |
@@ -15,8 +19,8 @@ before the log existed.
 | [0007](0007-candles-from-trades-tape-in-timescaledb.md)         | Candles computed by TimescaleDB from a raw trades tape; the gateway stores trades, not aggregates                                                       | accepted                                                                             |
 | [0008](0008-order-acknowledgements-and-client-order-id.md)      | Orders acknowledged privately (`OrderAccepted`/`OrderRejected`) and addressed by a client-chosen id unique among open orders                            | accepted                                                                             |
 | [0009](0009-engine-emits-facts-wire-is-a-projection.md)         | Engine emits domain facts; the matching-service translates them into wire events and stamps a per-stream `seq`                                          | accepted                                                                             |
-| [0010](0010-public-feed-is-anonymous-market-by-order.md)        | Public feed `market.events` is an anonymous market-by-order (L3) stream: trades by order id, `OrderAdded`, `OrderDeleted`                               | accepted                                                                             |
-| [0011](0011-private-stream-is-self-sufficient.md)               | Private stream `account.events` is sufficient on its own: whole order in `OrderAccepted`, per-party `OrderFilled`, `OrderCancelled`, deposit quantities | accepted; its "still missing" list closed by ADR-0012                                |
+| [0010](0010-public-feed-is-anonymous-market-by-order.md)        | Public feed `events.market` is an anonymous market-by-order (L3) stream: trades by order id, `OrderAdded`, `OrderDeleted`                               | accepted                                                                             |
+| [0011](0011-private-stream-is-self-sufficient.md)               | Private stream `events.account` is sufficient on its own: whole order in `OrderAccepted`, per-party `OrderFilled`, `OrderCancelled`, deposit quantities | accepted; its "still missing" list closed by ADR-0012                                |
 | [0012](0012-market-orders-expire-and-balances-are-published.md) | Market orders are IOC and expire visibly (`OrderExpired`), malformed orders are `INVALID_ORDER`, `BalanceChanged` per touched balance per command       | accepted                                                                             |
 | [0013](0013-engine-core-is-a-pure-function-of-wal-records.md)   | The engine core (`Engine`) is a pure function of WAL records → facts; `OrderService` is only its single-writer shell                                    | accepted                                                                             |
 
