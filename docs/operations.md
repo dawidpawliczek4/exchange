@@ -1,150 +1,170 @@
 # Operations
 
-How to run, deploy, and reset the stack. The **`justfile` is the canonical entry point**
-for anything operational — `just` (no args) lists every recipe with a one-line
-description. The Gradle/Compose commands below are what the recipes expand to.
+The `justfile` is the entry point for everything operational, and a bare `just` lists
+every recipe. The Gradle and Compose commands below are what the recipes expand to.
 
-## Local development (no containers except Kafka/Postgres)
+## Local development
+
+Start Kafka and the database in containers, then run each service from Gradle.
 
 ```bash
 docker compose -f devops/docker-compose.yml up -d kafka postgres
-./gradlew :matching-service:run     # plain JVM app, Kafka at localhost:9092
-./gradlew :app:bootRun              # Spring gateway on :8080
-./gradlew :agent-crowd:run          # bot crowd, Kafka only; runs until Ctrl+C
-cd frontend && pnpm dev             # trading UI on :5173 with HMR (or ./gradlew :frontend:pnpmDev)
+./gradlew :matching-service:run
+./gradlew :app:bootRun
+./gradlew :agent-crowd:run
+cd frontend && pnpm dev
 ```
 
-The gateway needs **both** Kafka and Postgres: Flyway runs `V1__init.sql` and Hibernate
-validates the schema at boot. "Postgres" is the TimescaleDB image everywhere (Compose,
-k8s, Testcontainers) — `V1` creates the extension, the `trades` hypertable and the
-`candles_5s` continuous aggregate, so a plain `postgres` image fails at boot. The matching service needs only Kafka and writes its WAL to
-`./journal.bin` in the working directory. The crowd needs only Kafka (and a running
-matching service to trade against). Crowd knobs, all env vars with defaults:
-`BOT_COUNT` (100), `MID_PRICE` (10000), `PRICE_BAND` (100), `SEED` (42).
+| Service          | Needs                              | Listens on | State                        |
+|------------------|------------------------------------|------------|------------------------------|
+| matching service | Kafka                              | 9400       | WAL in the working directory |
+| gateway          | Kafka, TimescaleDB                 | 8080       | the database                 |
+| bot crowd        | Kafka, a running matching service  |            | none; runs until interrupted |
+| frontend         | the gateway and a source of trades | 5173       | none                         |
 
-The UI talks to the gateway's WebSocket directly, so it needs the gateway and something
-producing trades (the crowd, or `just demo`). The host defaults to `ws://localhost:8080`;
-override it with `VITE_WS_URL` in `frontend/.env.local` when the gateway is elsewhere (a
-port-forward, or the Compose stack). Use `pnpm dev` for development (`./gradlew
-:frontend:pnpmDev` starts the same server through Gradle's downloaded Node, handy without a
-local pnpm) — `./gradlew :frontend:build` exists for CI and images and produces a static
-build, not a dev server.
+The database is TimescaleDB everywhere: Compose, Kubernetes and both Testcontainers
+setups. It must be the Community build, because continuous aggregates need its license.
+A plain Postgres image fails at gateway boot, since the schema migration creates the
+extension.
 
-Build/test:
+The UI opens the gateway's WebSocket directly, so it needs trades from the crowd or from
+`just demo`. When the gateway runs elsewhere, set its WebSocket host in the frontend's
+local env file. The Gradle dev task starts the same Vite server through Gradle's own Node,
+for machines without pnpm. The Gradle frontend build produces a static bundle for CI and
+images.
 
 ```bash
-./gradlew build        # compile + test + spotlessCheck (what CI runs)
+./gradlew build
 ./gradlew spotlessApply
-just build / just test / just clean
 ```
 
-## Docker Compose (full local stack)
+The first command is what CI runs: compile, test and the format check. Run the second
+before committing.
+
+## Configuration
+
+| Variable                         | Service                 | Default                                     |
+|----------------------------------|-------------------------|---------------------------------------------|
+| `KAFKA_BOOTSTRAP_SERVERS`        | matching service, crowd | `localhost:9092`                            |
+| `SPRING_KAFKA_BOOTSTRAP_SERVERS` | gateway                 | `localhost:9092`                            |
+| `SPRING_DATASOURCE_URL`          | gateway                 | `jdbc:postgresql://localhost:5432/exchange` |
+| `SPRING_DATASOURCE_USERNAME`     | gateway                 | `exchange`                                  |
+| `SPRING_DATASOURCE_PASSWORD`     | gateway                 | `exchange`                                  |
+| `BOT_COUNT`                      | crowd                   | 100                                         |
+| `MID_PRICE`                      | crowd                   | 10000                                       |
+| `PRICE_BAND`                     | crowd                   | 100                                         |
+| `SEED`                           | crowd                   | 42                                          |
+| `VITE_WS_URL`                    | frontend                | `ws://localhost:8080`                       |
+
+## Build system
+
+Gradle multi-module with a version catalog and precompiled convention plugins.
+
+| Plugin                                    | Applies                                                 | Used by                                     |
+|-------------------------------------------|---------------------------------------------------------|---------------------------------------------|
+| `buildsrc.convention.kotlin-jvm`          | Kotlin toolchain 25, JUnit Platform                     | `:matching-service`, `:agent-crowd`, `:e2e` |
+| `buildsrc.convention.spring-boot-service` | Kotlin toolchain 25, Spring Boot, Kotlin Spring and JPA | `:app`                                      |
+| `buildsrc.convention.spotless`            | Palantir Java Format for Java, ktlint for Kotlin        | every JVM module                            |
+
+The Java libraries apply the plain Java library plugin plus the format plugin. Spring
+starters in the catalog carry no version, because the Spring Boot BOM controls them. A
+precompiled plugin cannot use the generated catalog accessor, so the Spring plugin reads
+the catalog through the extension API.
+
+## Docker Compose
 
 ```bash
-just compose-up       # kafka + matching + gateway + crowd + postgres + prometheus + grafana
-just demo             # register a user, post two crossing orders (needs jq)
-just compose-down     # stop, keep volumes
-just compose-reset    # stop and wipe ALL volumes — journal, pgdata, kafkadata
+just compose-up
+just demo
+just compose-down
+just compose-reset
 ```
 
-Seven services (`devops/docker-compose.yml`, project name `exchange`): Kafka
-(`apache/kafka`, KRaft single node, host port 9092 / internal `kafka:29092`), `matching`
-(built from `devops/matching-service.Dockerfile`, metrics on 9400, WAL on the `journal`
-volume at `/data`, `restart: on-failure`), `gateway` (`devops/app.Dockerfile`, :8080,
-waits for Kafka + Postgres healthchecks), `crowd` (`devops/agent-crowd.Dockerfile`, no
-ports or volumes, `restart: on-failure`; the bot crowd trades from the moment the stack
-is up), `postgres` (`timescale/timescaledb`, :5432, db/user/password all `exchange`),
-`prometheus` (:9090),
-`grafana` (:3000, anonymous viewer).
+The first brings up the whole stack and the crowd starts trading at once. The demo
+registers a user and posts two crossing orders; it needs jq. The third stops the stack
+and keeps the volumes. The last stops it and wipes every volume.
 
-The crowd's knobs are interpolated from the shell with the same defaults as the app, so
-`BOT_COUNT=1000 just compose-up` (or `MID_PRICE`, `PRICE_BAND`, `SEED`) reconfigures it
-without editing the file. Because the bots quote around `MID_PRICE`, `just demo`'s
-orders at price 100 now trade against bot bids rather than self-matching. The crowd is
-not in the k8s manifests yet.
+| Service      | Image                   | Host port | Volume        | Restarts   |
+|--------------|-------------------------|-----------|---------------|------------|
+| `kafka`      | `apache/kafka`, KRaft   | 9092      | `kafkadata`   |            |
+| `matching`   | built from the repo     | 9400      | `journal`     | on failure |
+| `gateway`    | built from the repo     | 8080      |               |            |
+| `crowd`      | built from the repo     |           |               | on failure |
+| `postgres`   | `timescale/timescaledb` | 5432      | `pgdata`      |            |
+| `prometheus` | `prom/prometheus`       | 9090      | `promdata`    |            |
+| `grafana`    | `grafana/grafana`       | 3000      | `grafanadata` |            |
 
-Five named volumes: `journal`, `pgdata`, `kafkadata`, `promdata`, `grafanadata`. The
-journal volume is why the book survives container restarts — and why upgrading across an
-incompatible WAL format change requires `just compose-reset` (or `down -v`). The same
-reset applies to `pgdata` after a change to `V1__init.sql` or to the database image:
-there is only one migration and no deployment to migrate, so schema changes are made by
-editing it and starting from an empty volume.
+The gateway waits for the Kafka and database health checks. Inside the network, Kafka is
+at `kafka:29092`. The database name, user and password are all `exchange`. Grafana
+admits anonymous viewers.
 
-Kafka bootstrap overrides (all default to `localhost:9092`):
+The crowd's variables pass through from the shell, so `BOT_COUNT=1000 just compose-up`
+reconfigures it. The demo's orders trade against bot bids, because the bots quote around
+the mid price. The crowd is not in the Kubernetes manifests yet.
 
-| Service          | Env var                          |
-|------------------|----------------------------------|
-| matching service | `KAFKA_BOOTSTRAP_SERVERS`        |
-| agent crowd      | `KAFKA_BOOTSTRAP_SERVERS`        |
-| gateway          | `SPRING_KAFKA_BOOTSTRAP_SERVERS` |
-
-Gateway database config: `SPRING_DATASOURCE_URL` / `_USERNAME` / `_PASSWORD`
-(default `jdbc:postgresql://localhost:5432/exchange`, `exchange`/`exchange`).
+The journal volume keeps the book across container restarts. An incompatible WAL format
+change therefore needs a reset. So does any change to the schema migration or the
+database image. There is one migration and no deployment to migrate, so a schema change
+edits it and starts from an empty volume.
 
 ## Kubernetes
 
-Manifests live in `devops/k8s/` as a kustomize base with `local` and `gcp` overlays.
-Base: three namespaces (`kafka`, `exchange`, `monitoring`), Strimzi-managed Kafka
-(`KafkaNodePool` + `Kafka` named `exchange-kafka`) plus the two `KafkaTopic`s, Postgres
-StatefulSet, `matching` StatefulSet (journal as a `volumeClaimTemplate`), `gateway`
-Deployment, Prometheus, Grafana.
+The manifests are a kustomize base with a local and a GCP overlay. The base holds three
+namespaces and a Strimzi-managed Kafka with its two topics. It also holds the database,
+the matching service with its journal volume, the gateway, Prometheus and Grafana.
 
-Two things are *not* in kustomize:
+The Strimzi operator is outside kustomize. `just strimzi` installs it, at the version
+pinned at the top of the justfile. The Grafana dashboard config map is generated from the
+same dashboard files Compose uses. The monitoring and GKE deploy recipes generate it.
 
-- The **Strimzi operator** — installed imperatively by `just strimzi` (version pinned at
-  the top of the justfile).
-- The **Grafana dashboard ConfigMap** — generated from `devops/grafana/dashboards/` by
-  `just monitoring` / `just gcp-up` (`kubectl create configmap --dry-run | apply`), so
-  the dashboard JSON stays single-sourced for Compose and k8s.
-
-### Local (kind)
+### Local cluster with kind
 
 ```bash
-just up       # cluster → namespaces → postgres → strimzi → kafka → images → load → apps → monitoring
+just up
 just status
-just down     # delete the kind cluster
-kubectl port-forward svc/gateway -n exchange 8080:80   # then drive it as under Compose
+kubectl port-forward svc/gateway -n exchange 8080:80
+just down
 ```
 
-### GCP (GKE)
+The first command builds everything from an empty kind cluster to monitoring. With the
+port forwarded, drive the gateway as under Compose. `just down` deletes the cluster.
 
-Cluster and registry provisioning is **Terraform** (`infra/gcp/`): enables the APIs,
-creates the Artifact Registry repo, a custom VPC with secondary ranges for pods/services,
-and a 3-node `e2-medium` GKE Standard cluster. Outputs include `registry_url` and the
-`get_credentials_command` to point kubectl at the cluster.
+### GCP
+
+Terraform provisions the APIs, the Artifact Registry repository, a VPC with secondary
+ranges for pods and services, and a three-node GKE Standard cluster. Region and zone
+default to `europe-central2`.
 
 ```bash
 cd infra/gcp
 terraform init
-terraform apply -var project_id=<your-project>   # region/zone default to europe-central2(-a)
-$(terraform output -raw get_credentials_command)  # point kubectl at the cluster
+terraform apply -var project_id=<your-project>
+$(terraform output -raw get_credentials_command)
 gcloud auth configure-docker $(terraform output -raw registry_url | cut -d/ -f1)
 ```
 
-Deploying is the justfile again:
+The fourth line points kubectl at the cluster; the fifth lets Docker push to the registry.
 
 ```bash
-just gcp-push   # build both images for linux/amd64, push to Artifact Registry
-just gcp-up     # Strimzi + kubectl apply -k devops/k8s/overlays/gcp, waits for rollouts
+just gcp-push
+just gcp-up
 ```
 
-`gcp-up` refuses to run unless the current kubectl context is a GKE one. The gateway is
-patched to a LoadBalancer in the gcp overlay — grab its `EXTERNAL-IP` and drive it on
-port 80.
+The first builds both images for amd64 and pushes them. The second installs Strimzi,
+applies the GCP overlay and waits for the rollouts. It refuses to run against a non-GKE
+kubectl context. The GCP overlay exposes the gateway through a load balancer on port 80.
 
-**Registry/tag duplication**: the image registry and tag are hardcoded in *two* places
-that must stay in sync — `justfile` (`gcp_registry`, `gcp_tag`) and
-`devops/k8s/overlays/gcp/kustomization.yaml` (`newName`/`newTag` for both images).
-Bumping a version means changing both.
+The image registry and tag are written twice, in the justfile and in the GCP overlay. A
+version bump changes both.
 
-A running cluster, its load balancer, and the registry cost real money — `terraform
-destroy` when done.
+**A running cluster, its load balancer and the registry cost money: run `terraform
+destroy` when done.**
 
 ## Resetting state
 
-| What                     | How                                 |
-|--------------------------|-------------------------------------|
-| Everything under Compose | `just compose-reset`                |
-| Just the WAL (local dev) | delete `journal.bin`                |
-| kind cluster             | `just down`                         |
-| GCP                      | `terraform destroy` in `infra/gcp/` |
+| What                     | How                                   |
+|--------------------------|---------------------------------------|
+| everything under Compose | `just compose-reset`                  |
+| the WAL in local dev     | delete `journal.bin`                  |
+| the kind cluster         | `just down`                           |
+| GCP                      | `terraform destroy` in the GCP module |

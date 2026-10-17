@@ -1,233 +1,206 @@
 # Architecture
 
-How the exchange is put together: module boundaries, the order path, wire formats, the
-single-writer engine, and durability/recovery. For how to *run* it, see
-[operations.md](operations.md); for *why* the load-bearing decisions were made, see the
-[ADRs](adr/).
+The exchange is one matching engine behind Kafka, with a gateway, a bot crowd and a
+trading UI around it. Running it is in [operations.md](operations.md). The reasons behind
+the load-bearing decisions are in the [ADRs](adr/).
 
-## System flow
+## Order path
 
 ```
-gateway (:app) · bot crowd (:agent-crowd)
-  → Kafka commands
-  → matching-service  [decode → OrderService (WAL → match/ledger) → events]
-  → Kafka events.market   (public L3 feed) → gateway ┬→ /marketdata WebSocket               ┐
-                                                     └→ trades hypertable (TimescaleDB)     ├→ :frontend
-                                                        → candles_5s → GET /marketdata/candles┘
-  → Kafka events.account  (private account events, keyed by userId; no consumer yet)
+gateway, bot crowd
+  → commands
+  → matching service: WAL → engine → feed translator
+  → events.market  → gateway → market-data WebSocket ┐
+                             → trades tape → candles ┴→ frontend
+  → events.account → no consumer yet
 ```
 
-The layering rule: the pure engine never touches Kafka or Spring. `:contracts` defines the
-wire, `:engine` is framework-free Java behind two ports, and the services adapt it to
-Kafka/HTTP.
+The engine never touches Kafka or Spring. It is framework-free Java behind two ports, and
+the services adapt it to Kafka and HTTP.
 
 ## Modules
 
-| Module              | Language                        | Role                                                                                                                                                                 |
-|---------------------|---------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `:contracts`        | Java                            | Wire truth: shared types + the two Kafka codecs                                                                                                                      |
-| `:engine`           | Java (`java-library`)           | Matching core: order book, single-writer service, WAL codec                                                                                                          |
-| `:matching-service` | Kotlin (application)            | Hosts the engine off Kafka; owns metrics                                                                                                                             |
-| `:app`              | Kotlin + Spring Boot 4          | Gateway: REST + JWT in, WebSocket market data out, trades tape + candle history in TimescaleDB                                                                       |
-| `:agent-crowd`      | Kotlin (application)            | Bot crowd: seeded zero-intelligence traders producing straight to Kafka                                                                                              |
-| `:frontend`         | Vue 3 + TypeScript (Vite, pnpm) | Trading UI: candlestick chart from candle history + the raw trade WebSocket. `node-gradle` drives pnpm so `./gradlew build` covers it. Not yet served by the gateway |
-| `:benchmark`        | Java + JMH                      | Engine measurement harnesses ([benchmarking.md](benchmarking.md))                                                                                                    |
-| `:e2e`              | Kotlin (tests only)             | Full-stack test: Testcontainers Kafka + TimescaleDB, gateway + runner in-process                                                                                     |
+| Module              | Language              | Role                                                                          |
+|---------------------|-----------------------|-------------------------------------------------------------------------------|
+| `:contracts`        | Java                  | The wire: shared types, commands, both feeds and their codecs                 |
+| `:engine`           | Java                  | Order book, ledger, the pure engine core, the single-writer shell, WAL format |
+| `:matching-service` | Kotlin                | Hosts the engine off Kafka, translates facts to events, owns metrics          |
+| `:app`              | Kotlin, Spring Boot 4 | Gateway: JWT auth, order REST, market-data WebSocket, trades tape, candles    |
+| `:agent-crowd`      | Kotlin                | Seeded zero-intelligence bots producing straight to Kafka                     |
+| `:frontend`         | Vue 3, TypeScript     | Trading UI with a candle chart; not yet served by the gateway                 |
+| `:benchmark`        | Java, JMH             | Engine harnesses, see [benchmarking.md](benchmarking.md)                      |
+| `:e2e`              | Kotlin, tests only    | Testcontainers Kafka and TimescaleDB, gateway and matching service in-process |
 
-Dependency rules: `:engine` depends on `:contracts` via `api` (not `implementation`)
-because contract types appear in the engine's public API (`OrderCommand` in
-`OrderService.submit`, `Side`/`Asset` in the facts). The
-services depend on `:engine`/`:contracts`; nothing depends on the services.
+Contract types appear in the engine's public API, so the engine exports the contracts
+module to its users. Nothing depends on the services.
 
-## `:contracts` — the wire
+## The wire
 
-All Kafka topics carry raw `byte[]` values keyed by `String`; there is no JSON/Avro on
-the wire. The fixed-width codecs are the long-term format, not a stopgap (protobuf was
-struck from the plan). Root package holds the shared
-types (`Side`, `Liquidity` (`MAKER` / `TAKER`), `Asset` (`QUOTE` = cash / `BASE` = the traded
-token, 1 byte on the wire), `RejectReason`, `Topics` with `commands` /
-`events.market` / `events.account`); the codecs live in per-direction subpackages:
+Every topic carries fixed-width binary values with string keys. The fixed-width codecs
+are the long-term format; protobuf was struck from the plan. A field change edits the
+record and its byte layout together, and each codec has a round-trip test. Side, asset,
+liquidity and reject reason are one byte each, with SELL as 0 and BUY as 1.
 
-**`contracts.command`** — sealed `OrderCommand` (`PlaceOrderCommand`,
-`CancelOrderCommand`, `DepositCommand`) + `CommandCodec` for the `commands` topic.
-Fixed-width, first byte is the type tag:
+### Commands
 
-| Command | Type | Size | Layout                                                                        |
-|---------|------|------|-------------------------------------------------------------------------------|
+The first byte is the type tag.
+
+| Command | Type | Size | Layout                                                                         |
+|---------|------|------|--------------------------------------------------------------------------------|
 | place   | 0    | 35B  | `[1B type][8B userId][8B clientOrderId][1B side][8B price][1B market][8B qty]` |
-| cancel  | 1    | 17B  | `[1B type][8B userId][8B clientOrderId]`                                      |
-| deposit | 2    | 18B  | `[1B type][8B userId][1B asset][8B quantity]`                                 |
+| cancel  | 1    | 17B  | `[1B type][8B userId][8B clientOrderId]`                                       |
+| deposit | 2    | 18B  | `[1B type][8B userId][1B asset][8B quantity]`                                  |
 
-`clientOrderId` is chosen by the client and addresses the order for its whole life:
-the engine rejects a place whose id is already open for that user, and cancels name the
-order by it ([ADR-0008](adr/0008-order-acknowledgements-and-client-order-id.md)).
+The client chooses the client order id, and the id names the order for its whole life
+([ADR-0008](adr/0008-order-acknowledgements-and-client-order-id.md)). A place whose id is
+still open for that user is rejected. A cancel addresses the order by this id.
 
-**`contracts.event`** — sealed `MarketEvent` (`TradeEvent`, `OrderAdded`, `OrderDeleted`;
-all carry `seq()` and `timestamp()`) + `MarketEventCodec` for the `events.market` topic —
-the **public, anonymous market-by-order (L3) feed**
-([ADR-0010](adr/0010-public-feed-is-anonymous-market-by-order.md)): order ids, never user
-ids. 17B header `[8B seq][8B timestamp][1B type]`, then the body (side as in the command
-codec, SELL=0 / BUY=1):
+### Public market feed
 
-| Event          | Type | Total | Body                                                                   |
-|----------------|------|-------|------------------------------------------------------------------------|
-| `TradeEvent`   | 0    | 50B   | `[8B makerOrderId][8B takerOrderId][1B takerSide][8B price][8B qty]`   |
-| `OrderDeleted` | 1    | 25B   | `[8B orderId]` — successful cancels only                               |
-| `OrderAdded`   | 2    | 42B   | `[8B orderId][1B side][8B price][8B qty]` — the remainder that rested  |
+The market feed is the anonymous market-by-order feed: order ids, never user ids
+([ADR-0010](adr/0010-public-feed-is-anonymous-market-by-order.md)). Every event starts
+with a 17-byte header holding sequence number, timestamp and type.
 
-`OrderAdded` follows the trades of the same command. A consumer reading from the start
-rebuilds the book with three rules: `OrderAdded` → put, `TradeEvent` → reduce
-`makerOrderId` (drop at 0), `OrderDeleted` → remove. The taker's lifecycle is not
-published (ITCH-style); `takerOrderId` groups a sweep and links it to a later
-`OrderAdded`.
+| Event          | Type | Total | Body                                                                 |
+|----------------|------|-------|----------------------------------------------------------------------|
+| `TradeEvent`   | 0    | 50B   | `[8B makerOrderId][8B takerOrderId][1B takerSide][8B price][8B qty]` |
+| `OrderDeleted` | 1    | 25B   | `[8B orderId]`                                                       |
+| `OrderAdded`   | 2    | 42B   | `[8B orderId][1B side][8B price][8B qty]`                            |
 
-Alongside `MarketEvent` sits the sealed `AccountEvent` (`seq()`, `timestamp()`,
-`userId()`) + `AccountEventCodec` for the `events.account` topic — the **private**
-per-user stream, deliberately separate from the public market feed. Same 17B header, then
-a body whose size depends on the type:
+A consumer reading from the start rebuilds the book. An added order is put in the book, a
+trade reduces the maker order and drops it at zero, a deleted order is removed. An added
+order is the remainder that rested and follows the trades of its command. Only a
+successful cancel deletes. The taker's lifecycle is not published, as in ITCH. The taker
+order id groups a sweep and links it to a later added order.
 
-| Event            | Type | Total | Body                                                                                 |
-|------------------|------|-------|--------------------------------------------------------------------------------------|
-| deposit accepted | 0    | 34B   | `[8B userId][1B asset][8B quantity]`                                                 |
-| deposit rejected | 1    | 34B   | `[8B userId][1B asset][8B quantity]`                                                 |
-| order rejected   | 2    | 34B   | `[8B userId][8B clientOrderId][1B reason]`                                           |
-| order accepted   | 3    | 59B   | `[8B userId][8B clientOrderId][8B orderId][1B side][8B price][1B market][8B qty]`    |
-| cancel rejected  | 4    | 33B   | `[8B userId][8B clientOrderId]`                                                      |
-| order filled     | 5    | 59B   | `[8B userId][8B clientOrderId][8B orderId][1B side][1B liquidity][8B price][8B qty]` |
-| order cancelled  | 6    | 49B   | `[8B userId][8B clientOrderId][8B orderId][8B cancelledQty]`                         |
-| order expired    | 7    | 49B   | `[8B userId][8B clientOrderId][8B orderId][8B expiredQty]`                           |
-| balance changed  | 8    | 34B   | `[8B userId][1B asset][8B balance]`                                                  |
+### Private account stream
 
-The private stream is sufficient on its own: a client understands its events from
-`events.account` alone, joining only its own events, never the public feed
+The account stream is the per-user stream, separate from the public feed. It uses the same
+header, then a body that depends on the type.
+
+| Event             | Type | Total | Body                                                                                 |
+|-------------------|------|-------|--------------------------------------------------------------------------------------|
+| `DepositAccepted` | 0    | 34B   | `[8B userId][1B asset][8B quantity]`                                                 |
+| `DepositRejected` | 1    | 34B   | `[8B userId][1B asset][8B quantity]`                                                 |
+| `OrderRejected`   | 2    | 34B   | `[8B userId][8B clientOrderId][1B reason]`                                           |
+| `OrderAccepted`   | 3    | 59B   | `[8B userId][8B clientOrderId][8B orderId][1B side][8B price][1B market][8B qty]`    |
+| `CancelRejected`  | 4    | 33B   | `[8B userId][8B clientOrderId]`                                                      |
+| `OrderFilled`     | 5    | 59B   | `[8B userId][8B clientOrderId][8B orderId][1B side][1B liquidity][8B price][8B qty]` |
+| `OrderCancelled`  | 6    | 49B   | `[8B userId][8B clientOrderId][8B orderId][8B cancelledQty]`                         |
+| `OrderExpired`    | 7    | 49B   | `[8B userId][8B clientOrderId][8B orderId][8B expiredQty]`                           |
+| `BalanceChanged`  | 8    | 34B   | `[8B userId][1B asset][8B balance]`                                                  |
+
+A client understands its orders from its own account events alone
 ([ADR-0011](adr/0011-private-stream-is-self-sufficient.md)). Every place ends in exactly
-one `OrderAccepted` (the whole order as placed: engine-assigned `orderId`, side, price,
-market flag, quantity) or `OrderRejected` (`INVALID_ORDER` for a malformed order —
-`qty <= 0`, a limit `price <= 0` or a limit `price × qty` overflowing — checked first,
-then `DUPLICATE_CLIENT_ORDER_ID` for an id that is still open, then `NSF` for
-insufficient funds, including a market buy the book prices beyond `long`). A cancel of an id that is not
-open yields a private `CancelRejected` and nothing on the public feed; a successful one
-yields a private `OrderCancelled` next to the public `OrderDeleted`. Every match yields
-one `OrderFilled` per party, maker first, carrying the party's own ids, side, the
-`MAKER`/`TAKER` flag, price and quantity — no counterparty and no remaining quantity
-(the owner derives it from its `OrderAccepted` and its fills). A market order is IOC: its
-unfilled remainder yields `OrderExpired` (the whole quantity when nothing filled), so
-accepted = Σ fills + expired ([ADR-0012](adr/0012-market-orders-expire-and-balances-are-published.md)).
-Deposits echo their quantity. `BalanceChanged` carries the available balance of one
-asset after the command: one per touched `(userId, asset)` per command, after all of that
-command's other events, in first-touch order; reserved funds are not on the wire (the
-owner derives them from its open orders). Records are keyed
-by `userId` (per-user ordering via the default partitioner), where `events.market` uses a
-constant key; the two topics are not ordered relative to each other, so a client may see
-an order's trades before its `OrderAccepted`.
-`MarketEvent.seq` and `AccountEvent.seq` are output sequence numbers, contiguous per
-stream and independent of each other; `FeedTranslator` in the matching-service stamps
-them ([ADR-0009](adr/0009-engine-emits-facts-wire-is-a-projection.md)). The account
-counter is shared by all users, so one user's events have gaps by design; only a reader
-of the whole topic can detect a lost event.
+one acceptance or one rejection. The acceptance describes the whole order as placed,
+with the order id the engine assigned. The engine checks rejection reasons in this order:
 
-Changing a record's fields means changing the corresponding codec's byte layout in
-lockstep; codec round-trips are covered by `CommandCodecTest` / `MarketEventCodecTest` /
-`AccountEventCodecTest`.
+| Reason                      | When                                                                     |
+|-----------------------------|--------------------------------------------------------------------------|
+| `INVALID_ORDER`             | quantity ≤ 0, limit price ≤ 0, or limit price × quantity overflows       |
+| `DUPLICATE_CLIENT_ORDER_ID` | the client order id is still open                                        |
+| `NSF`                       | insufficient funds, including a market buy the book prices beyond a long |
 
-## `:engine` — the matching core
+A cancel of an id that is not open yields a cancel rejection and nothing public. A
+successful cancel yields a private cancellation next to the public deletion. Every match
+yields one fill per party, maker first, with that party's own ids, side and liquidity
+flag. A fill carries no counterparty and no remaining quantity. A market order is
+immediate-or-cancel, and its unfilled remainder yields an expiry
+([ADR-0012](adr/0012-market-orders-expire-and-balances-are-published.md)). An accepted
+quantity therefore equals its fills plus its expired quantity. Deposits echo their
+quantity.
 
-### OrderBook (`domain/`)
+A balance change carries the available balance of one asset after a command. A command
+emits one per user and asset it touched, after its other events, in first-touch order.
+Reserved funds are not on the wire; the owner derives them from its open orders.
 
-Price-time-priority limit order book: two `NavigableMap<Long, Deque<Order>>` (`TreeMap`,
-bids reverse-ordered). `submit(Order)` matches against the opposite side while prices
-cross, returns one `Matched` fact per fill at the resting price (both order ids, both
-user ids, both client order ids, the taker's side), and rests any remainder, announcing it with a `Rested` fact
-from the very branch that puts it into its level — the book is the only place that
-decides whether an order rests
-([ADR-0010](adr/0010-public-feed-is-anonymous-market-by-order.md)); `submit` returns
-`List<Fact>` in the order things happened. Market orders never rest: an unfilled
-remainder is announced by an `Expired` fact from the branch opposite to `Rested`
-([ADR-0012](adr/0012-market-orders-expire-and-balances-are-published.md)). Resting orders are also
-indexed by `(userId, clientOrderId)`: an order enters the index when it rests and leaves
-it on a full fill or a cancel, which is what `isOpen(userId, clientOrderId)` answers for
-the duplicate check. `cancel(userId, clientOrderId)` looks the order up there and removes
-it from its price level; it returns the removed `Order` (what the ledger release is
-computed from), or `null` when the id is not open.
-`calculateMarketOrderValue(qty)` walks the asks and prices the executable part of a
-market buy (overflow → `-1`, treated as unaffordable); it is a read-only query, the book
-knows nothing about the ledger.
+### Ordering and sequence numbers
 
-The book has no clock, no `seq` and no knowledge of the wire: it returns facts, and
-`seq`/`timestamp` are stamped downstream ([ADR-0009](adr/0009-engine-emits-facts-wire-is-a-projection.md)).
-In production only the single writer thread calls it.
+The account stream is keyed by user, so each user's events stay in order. The market feed
+uses a constant key. The two topics are not ordered against each other, so a client may
+see an order's trades before its acceptance.
 
-### Engine and OrderService (`application/`) — a pure core in a single-writer shell
+Each stream has its own contiguous sequence number, stamped by the matching service
+([ADR-0009](adr/0009-engine-emits-facts-wire-is-a-projection.md)). The account counter is
+shared by all users, so one user's events have gaps by design. Only a reader of the whole
+topic can detect a lost event.
 
-The application layer is split in two ([ADR-0013](adr/0013-engine-core-is-a-pure-function-of-wal-records.md)):
+## Engine
 
-- **`Engine`** — the exchange itself: owns `OrderBook` and `Ledger` and exposes one
-  method, `List<Fact> apply(WalRecord)`. No threads, no I/O, no clock, no `seq`: the
-  record already carries the command's timestamp and, for a place, its order id. Live
-  processing and recovery feed it the same type, so they cannot drift apart, and tests
-  can drive it synchronously.
-- **`OrderService`** — the shell around it: queue, writer thread, WAL append, group
-  commit, the source-offset watermark, the order-id counter and the callers' futures.
+### Order book
 
-Callers hand commands to `OrderService` and get a `CompletableFuture<Void>` back — a
-pure completion barrier ("durable and applied"), not a result carrier; facts travel
-through the `EngineOutput` port, and exceptional completion is what stops `MatchingRunner` from
-committing offsets after a writer failure:
+The order book matches by price-time priority. An incoming order matches the opposite side
+while prices cross, and each fill executes at the resting price. A limit remainder rests,
+and the book announces it from the branch that puts it into its level. The book is the
+only place that decides whether an order rests. A market remainder never rests and is
+announced as expired. The book returns its facts in the order things happened.
 
-- `submit(cmd, sourceOffset)` — blocking `queue.put` onto a bounded
-  `ArrayBlockingQueue` (capacity 65 536).
-- `submitOffer(cmd, sourceOffset)` — non-blocking `queue.offer`; a full queue fails the
-  future with `EngineOverloadedException`. (Exists for load-shedding; **not yet wired**
-  into `MatchingRunner`, which still uses blocking `submit`.)
+Resting orders are indexed by user and client order id. The index answers the duplicate
+check and finds the order a cancel removes. The book also prices the executable part of a
+market buy for the funds check. It has no clock, no sequence numbers and no knowledge of
+the ledger or the wire.
 
-One `matching-writer` thread drains batches and, per batch:
+### Ledger
 
-1. **Dedup** — any job whose `sourceOffset <= watermark` completes immediately
-   (idempotent re-apply after seek/restart).
-2. **WAL append** — every surviving command becomes a `WalRecord`, is encoded (`WalCodec`) and appended to the
-   `CommandLog`, unconditionally — including places that will fail the funds check
-   ([ADR-0005](adr/0005-nsf-verdict-at-apply.md)). Order ids are assigned here, before
-   logging, so replay reproduces them; so is the command's timestamp (one clock sample
-   per command, handed to `EngineOutput` with every fact the command produces), so
-   replay reproduces those too.
-3. **`sync()`** — one fsync per batch (group commit), then the source-offset watermark
-   advances.
-4. **Apply + publish** — only now does each command take effect, through
-   `Engine.apply(record)` (also used by `recover()`): a malformed place is rejected
-   (`INVALID_ORDER`), then one whose `clientOrderId` is already open
-   (`DUPLICATE_CLIENT_ORDER_ID`); otherwise it reserves funds (BUY: `price ×
-   qty` cash, market BUY priced from the book; SELL: `qty` of the token) — on failure
-   the command yields a `Rejected` fact and the book is never touched; on success it
-   yields `Accepted` (the order as placed), the order hits the book, each `Matched` fill
-   settles both legs (plus a price-improvement release for a taker-buyer's limit), a
-   market sell's `Expired` remainder is released; a cancel releases the remainder's
-   reservation and yields `Cancelled` (or `CancelFailed` when the id is not open); a
-   deposit credits the ledger (`Deposited` / `DepositFailed`). Every successful command
-   ends with one `BalanceChanged` per `(userId, asset)` it touched. The command's facts go
-   out in one `EngineOutput.emit(timestamp, facts)` call, then the caller's future
-   completes.
+The ledger holds one cash and one token balance per user for the single spot pair. It
+runs inside the single-writer hot path ([ADR-0001](adr/0001-ledger-in-hot-path.md)); its
+design history is in [ledger-design.md](ledger-design.md).
 
-WAL-before-match is the core invariant: a command is durable before it can have any
-effect, so replaying the WAL rebuilds the exact book state. Any exception in the writer
-loop fail-stops the engine (`running = false`) and completes all queued futures
-exceptionally.
+A buy reserves cash at its limit price, and a market buy at the price the book quotes. A
+sell reserves tokens. A trade credits only the receiving legs, since the paying legs left
+at reservation. A buying taker gets back the price improvement on its limit. A cancel
+releases the remainder's reservation, and so does an expired market sell. A deposit
+credits.
 
-### Ports (`ports/`)
+Reservations are implicit: reserving subtracts from the balance, and the book is the
+registry of what is reserved. The reserved amount is the remaining quantity times the
+limit price over open orders. A missing wallet reads as balance zero. A failed
+reservation changes nothing. A release or settlement without a wallet is a bookkeeping
+bug and fail-stops the engine. Every mutation reports the user and asset it touched, which
+the engine turns into balance changes. The ledger has no clock and emits nothing itself.
 
-- `CommandLog` — `append(byte[])`, `sync()`, `replay(Consumer<byte[]>)`. The WAL.
-- `EngineOutput` — `emit(long timestamp, List<Fact> facts)`, one call per applied
-  command (live and during `recover()`). The engine's only output; facts
-  (`engine.fact`: `Deposited`, `DepositFailed`, `Accepted`, `Rejected`, `Matched`,
-  `Rested`, `Expired`, `Cancelled`, `CancelFailed`, `BalanceChanged`) are immutable and carry more than the wire needs, so
-  reshaping the events does not touch the engine.
+### Engine core and single-writer shell
 
-Production adapters live in `:matching-service`; tests and benchmarks plug in in-memory
-ones.
+The engine is a pure function of WAL records
+([ADR-0013](adr/0013-engine-core-is-a-pure-function-of-wal-records.md)). It owns the book
+and the ledger and turns one record into the facts it produces. It has no threads, no
+I/O, no clock and no sequence numbers. The record carries the timestamp and, for a place,
+the order id. Live processing and recovery feed it the same records, so they cannot
+diverge. A rejected place never reaches the book.
 
-### WAL format (`wire/`)
+The order service is the shell around the engine. It owns a bounded queue, one writer
+thread, the WAL, the source-offset watermark and the order-id counter. A caller's future
+completes once its command is durable and applied, and carries no result. Facts leave
+only through the output port. A non-blocking submit sheds load on a full queue; it is not
+yet wired into the matching service.
 
-`WalRecord` is a sealed tagged union (`PlaceRecord`, `CancelRecord`, `DepositRecord`)
-encoded by `WalCodec`; the leading byte is the record kind:
+For each batch, the writer:
+
+1. completes at once every command whose source offset is at or below the watermark;
+2. assigns order ids and one timestamp per command, then appends every command to the WAL,
+   rejected places included ([ADR-0005](adr/0005-nsf-verdict-at-apply.md));
+3. syncs the WAL once for the whole batch and advances the watermark;
+4. applies each command through the engine, emits its facts in one call and completes its
+   future.
+
+A command is durable before it has any effect
+([ADR-0002](adr/0002-single-writer-wal-before-match.md)). Any exception in the writer
+fail-stops the engine and fails every queued future. The failed future is what stops the
+matching service from committing offsets.
+
+### Ports
+
+| Port           | Role                                                                      |
+|----------------|---------------------------------------------------------------------------|
+| `CommandLog`   | The WAL: append, sync, replay                                             |
+| `EngineOutput` | Receives one command's timestamp and facts per call, live and in recovery |
+
+Facts carry more than the wire needs, so reshaping an event does not touch the engine.
+Production adapters live in the matching service; tests and benchmarks use in-memory ones.
+
+### WAL format
+
+The first byte is the record kind.
 
 | Record  | Tag | Size | Layout                                                                                                              |
 |---------|-----|------|---------------------------------------------------------------------------------------------------------------------|
@@ -235,325 +208,193 @@ encoded by `WalCodec`; the leading byte is the record kind:
 | place   | 1   | 59B  | `[1B tag][8B sourceOffset][8B timestamp][8B id][8B userId][8B clientOrderId][1B side][8B price][1B market][8B qty]` |
 | deposit | 2   | 34B  | `[1B tag][8B sourceOffset][8B timestamp][8B userId][1B asset][8B quantity]`                                         |
 
-The timestamp field was added in place (same tags, 8 bytes longer), so journals written
-before it are not readable — there is no production data to migrate, wipe the volume.
-Unknown kinds fail loud (`unsupported WAL record kind`); upgrading across an
-incompatible format change means wiping the journal volume
-(`docker compose -f devops/docker-compose.yml down -v`).
+Every record carries the Kafka offset of its command and the timestamp the writer sampled
+for it. An unknown kind fails loud. The WAL file frames each record with a length and a
+checksum, and replay stops at the first torn or corrupt frame. A partially written tail is
+therefore harmless. An incompatible format change means wiping the journal, since there is
+no production data to migrate ([resetting state](operations.md#resetting-state)).
 
-Every record carries the Kafka offset of the command it came from and the timestamp the
-writer sampled for it at append time — see
-[Durability and recovery](#durability-and-recovery).
+## Matching service
 
-### Ledger
+The matching service consumes the single partition of the commands topic. It hands each
+polled command to the order service and waits for every future of the poll. It then
+flushes the producer and commits the offsets, so an offset is committed only after its
+events are sent. Commits are manual, the offset reset is earliest, and the producer is
+idempotent.
 
-The ledger (per [ADR-0001](adr/0001-ledger-in-hot-path.md): balances in the
-single-writer hot path; design history in [ledger-design.md](ledger-design.md)) is
-complete inside the engine: deposits, reservations on place, settlement on trade,
-releases on cancel, NSF rejections — all crash-safe through the shared apply path.
+The feed translator maps facts to contract events and stamps each stream's sequence
+numbers. It has no Kafka dependency. One producer sends both streams, so one flush covers
+both topics.
 
-`Ledger` holds `HashMap<Long, Wallet>` (`Wallet` = `cash` + `asset` balance, one spot
-pair); like `OrderBook` it has no clock and no `seq`, and it emits nothing — `deposit`
-returns `boolean` and `Engine` turns the outcome into a fact. Every mutating method
-takes a `TouchedBalances` collector, created by `Engine` for one command, which
-records each `(userId, asset)` once in first-touch order (zero amounts are not recorded);
-the engine turns it into `BalanceChanged` facts, so the compiler makes every mutation
-report what it touched while the ledger itself stays stateless beyond balances.
-A missing wallet is a zero balance: reserving `0` succeeds without creating one (a market
-buy into empty asks), and a failed reservation creates nothing.
-Reservations are **implicit**: `reserveCash/reserveAsset` subtract from the balance
-(returning `false` — never throwing — on insufficient or negative amounts),
-`releaseCash/releaseAsset` add back (they and `settle` fail loud with
-`IllegalStateException` when the wallet is missing — a release without a reservation is a
-bookkeeping bug, so the engine fail-stops), and `settle(buyer, seller, price, qty)` credits
-only the receiving legs (the paying legs were taken at reserve time). There is no
-`reserved` field — the book itself is the reservation registry (design decision L3):
-the reserved amount is derivable as `remaining × limit` over open orders. Tests
-therefore verify by exact balance arithmetic per scenario; a generic cross-system
-conservation property (`Σ balances + Σ book reservations = Σ accepted deposits`) is the
-planned property-test oracle (see `docs/testing.md` backlog).
+| Fact             | Market feed    | Account stream                 |
+|------------------|----------------|--------------------------------|
+| `Matched`        | `TradeEvent`   | `OrderFilled` for maker, taker |
+| `Rested`         | `OrderAdded`   |                                |
+| `Cancelled`      | `OrderDeleted` | `OrderCancelled`               |
+| `Expired`        |                | `OrderExpired`                 |
+| `Accepted`       |                | `OrderAccepted`                |
+| `Rejected`       |                | `OrderRejected`                |
+| `CancelFailed`   |                | `CancelRejected`               |
+| `Deposited`      |                | `DepositAccepted`              |
+| `DepositFailed`  |                | `DepositRejected`              |
+| `BalanceChanged` |                | `BalanceChanged`               |
 
-Deterministic rejections (`DepositRejected` for `quantity <= 0`/overflow,
-`OrderRejected` for invalid/duplicate/NSF) mean replay decides identically —
-[ADR-0005](adr/0005-nsf-verdict-at-apply.md) covers why rejected places still reach the
-WAL. Outside the engine the flow is not reachable yet: no gateway endpoint produces
-`DepositCommand`s and nothing consumes `events.account` (tests seed balances by
-producing deposits directly).
+The service owns everything the engine leaves out. It serves Prometheus metrics, among
+them a counter of processed commands by type. That counter counts commands ingested, so a
+duplicate dropped by the watermark still increments it. A heartbeat file signals container
+liveness.
 
-## `:matching-service` — hosting the engine
+## Gateway
 
-`MatchingRunner` (start/stop lifecycle, integration-testable; `MatchingService.main()` is
-a thin wrapper) runs a hand-written consume loop:
+### Orders and auth
 
-```
-poll commands (partition 0) → CommandCodec.decode → orderService.submit(cmd, offset)
-  → join all futures → producer.flush() → consumer.commitSync()
-```
+The gateway publishes place and cancel commands to the commands topic. A place returns
+202 before the command is durable; acknowledgement after durability is planned as thesis
+decision D10. A place without a client order id gets a random one below 2^53, so it
+survives a JavaScript number. The response echoes the id so the caller can cancel.
 
-The consumer `assign`s partition 0 explicitly (single-partition topic assumption), uses
-manual commits, `auto.offset.reset=earliest`, and an idempotent producer. Before the
-engine is built, `KafkaFeedWatermark` reads the last record of `events.market` and of
-`events.account` (partition 0, `seq` from the first 8 header bytes, no decoding) and hands
-the two watermarks to `FeedTranslator`; `OrderService.recover()` emits every fact of the
-journal and the translator drops the events at or below the watermarks (only while
-recovering — the runner calls `translator.recovered()` once the engine is built, and
-live events are never dropped)
-([ADR-0006](adr/0006-recovery-republishes-unpublished-events.md),
-[ADR-0009](adr/0009-engine-emits-facts-wire-is-a-projection.md)); the runner flushes
-once, then seeks to `lastSourceOffset() + 1` from the recovered WAL.
+Auth is stateless JWT with the user id as subject. Register, login, refresh and logout
+are public. Order endpoints take the user id from the token, never from the body. Market
+data and actuator paths are public by prefix, because the WebSocket handshake is a plain
+HTTP request.
 
-Adapters: `FileCommandLog` (the WAL — each record framed as
-`[4B length][4B crc32][payload]`; replay stops at the first torn or corrupt frame, which
-makes a partially written tail harmless), `FeedTranslator` and `KafkaEngineOutput`.
-`FeedTranslator` is pure (no Kafka): it maps facts to contract events — `Matched` →
-`TradeEvent` on the market stream plus two `OrderFilled` (maker, then taker) on the
-account stream, `Rested` → `OrderAdded`, `Cancelled` → `OrderDeleted` plus a private
-`OrderCancelled`, `Expired` → private `OrderExpired`; `Deposited`, `DepositFailed`,
-`Accepted`, `Rejected`, `CancelFailed`, `BalanceChanged` → the remaining account events — and
-stamps `seq` per stream, contiguously, from its own two counters. `KafkaEngineOutput`
-implements the engine's `EngineOutput`: translate, encode, send market events to
-`events.market` (constant key) and account events to `events.account` (keyed by
-`userId`), on one producer, so the existing `flush()`-before-commit covers both topics.
-`InMemoryCommandLog` exists for tests.
+Users, credentials and sessions live in TimescaleDB under Flyway
+([ADR-0007](adr/0007-candles-from-trades-tape-in-timescaledb.md)). The schema is
+validated at boot, so the gateway does not start without the database.
 
-The runner also owns everything the engine deliberately doesn't: a
-`PrometheusMeterRegistry` (common tag `application=matching-service`), the
-`exchange.commands.processed` counter (tagged `type=place|cancel|deposit`), JVM-GC and
-Kafka-client binders, a bare `com.sun.net.httpserver.HttpServer` serving `/metrics` on
-`metricsPort` (9400 in production, `null` in tests to skip the server), and a `/tmp/alive`
-heartbeat touch every 5s when a heartbeat path is configured (container liveness).
+Every failure is an RFC 9457 problem detail, and validation failures add a list of field
+errors. A 401 from security goes through the same handler. An unhandled exception becomes
+a 500 without detail; its message is logged, never returned.
 
-## `:app` — the gateway
+### Market data
 
-Package root is `com.dawidpawliczek.app`; source directories under
-`src/main/kotlin/com/dawidpawliczek/app/` mirror it (as do the tests).
+Two consumers read the market feed.
 
-- **Orders** (`order/`, hexagonal: `adapter/inbound|outbound`, `application/port|service`):
-  `OrderController` (`POST /order`, `DELETE /order/{clientOrderId}`) validates and hands to
-  `PlaceOrderService`, which publishes via `KafkaOrderCommandPublisher`
-  (`CommandCodec.encode` → `commands`). `POST /order` returns 202 *before* the
-  command is durable — an "acknowledged after durable" path is planned (thesis decision
-  D10). The request's `clientOrderId` is optional; when absent `ClientOrderIds` draws a
-  random one below 2^53 (so it survives a JavaScript `number`), and the 202 body echoes
-  it as `{clientOrderId}` so the caller can match `events.account` and cancel.
-- **Auth** (`auth/`): stateless JWT (Spring Security, HS256, `subject = userId`).
-  `POST /auth/credentials/register|login` and `/auth/session/refresh|logout` are public
-  and return access+refresh tokens; order endpoints require `Authorization: Bearer` and
-  take `userId` from the token, never the body. `/marketdata/**` and `/actuator/**` are
-  public — the pattern must stay a prefix match, because the WebSocket handshake for
-  `/marketdata` is a plain HTTP GET that the filter chain sees. Users/credentials/sessions
-  live in Postgres via Flyway (`db/migration/V1__init.sql`, `ddl-auto: validate`) — the
-  gateway won't boot without a reachable database. The database is TimescaleDB
-  ([ADR-0007](adr/0007-candles-from-trades-tape-in-timescaledb.md)); `V1` creates the
-  extension and runs outside a transaction (`V1__init.sql.conf`) because a continuous
-  aggregate cannot be created inside one.
-- **Errors** (`error/`): every failure is an RFC 9457 `ProblemDetail`
-  (`application/problem+json`; `status`/`title`/`detail`, validation adds an `errors`
-  list of `{field, message}`), produced by one `ApiExceptionHandler`
-  (`ResponseEntityExceptionHandler` subclass). Security's 401 goes through the same
-  advice: the authentication entry point hands the exception to the MVC
-  `HandlerExceptionResolver` instead of `sendError`, so there is no `/error` dispatch and no
-  `ErrorAttributes` override. Unhandled exceptions become a 500 with no `detail` — the
-  message is logged, never returned.
-- **Market data** (`marketData/`, hexagonal like `order/`): two independent consumers of
-  `events.market` — one fans out to the `/marketdata` WebSocket, one appends to the
-  `trades` hypertable that backs `GET /marketdata/candles`. See below.
+| Consumer         | Group            | Offset reset | Sink                                       |
+|------------------|------------------|--------------|--------------------------------------------|
+| WebSocket fanout | one per instance | `latest`     | the market-data WebSocket, one frame/event |
+| trades tape      | one stable group | `earliest`   | the trades hypertable, one insert per poll |
 
-### Market data (`marketData/`)
+The fanout is stateless, so a fresh instance wants only what happens from now on. The
+tape must hold every trade exactly once across restarts, so its group is stable.
 
-Two ports, deliberately asymmetric: `BroadcastMarketData` (inbound, implemented by the
-application, called by the Kafka adapter, takes a `MarketEvent`) and
-`MarketDataBroadcaster` (outbound, implemented by the WebSocket adapter, takes an
-already-serialized `String`). Serialization is the application's job, transport is the
-adapter's — the broadcaster knows nothing about `:contracts`. The application does not
-hand contract records to Jackson: `MarketFrame.of(event)` maps each event to a
-gateway-owned frame with a `type` discriminator, so the public JSON is explicit; the
-e2e test pins each frame's exact key set on the real WebSocket:
+The gateway maps each event to a JSON frame of its own with a type discriminator. The e2e
+test pins each frame's key set on the real WebSocket.
 
-```json
-{"type":"trade","seq":7,"timestamp":…,"makerOrderId":1,"takerOrderId":2,"takerSide":"BUY","price":100,"quantity":5}
-{"type":"orderAdded","seq":8,"timestamp":…,"orderId":3,"side":"SELL","price":101,"quantity":4}
-{"type":"orderDeleted","seq":9,"timestamp":…,"orderId":3}
-```
+| Frame          | Fields beyond type, sequence number and timestamp           |
+|----------------|-------------------------------------------------------------|
+| `trade`        | maker order id, taker order id, taker side, price, quantity |
+| `orderAdded`   | order id, side, price, quantity                             |
+| `orderDeleted` | order id                                                    |
 
-`WebSocketConfig` declares the single `WebSocketBroadcaster` as a `@Bean`
-(`marketDataBroadcaster`; the class carries no `@Component`) and maps it to `/marketdata`.
-`WebSocketSession.sendMessage` is not thread-safe and the loop has no per-session error
-handling yet — a dead client aborts the rest of the broadcast.
+The WebSocket transport receives serialized frames and knows nothing of the contracts.
+Per-session error handling is not yet there, so a dead client aborts the rest of a
+broadcast.
 
-| Consumer                    | Group                                  | Offset reset | Sink                                                            |
-|-----------------------------|----------------------------------------|--------------|-----------------------------------------------------------------|
-| `KafkaMarketFeedSubscriber` | `gateway-${HOSTNAME:uuid}` (ephemeral) | `latest`     | `/marketdata` WebSocket: one typed JSON frame per market event  |
-| `KafkaTradeTapeSubscriber`  | `gateway-trades` (stable)              | `earliest`   | `trades` hypertable, one batch insert per poll                  |
+### Trades tape and candles
 
-The two group ids encode the difference in intent. The raw feed is stateless fan-out: a
-fresh instance wants only what happens from now on, so the group is per-instance and
-discarded. The tape must contain every trade exactly once across restarts, so its group
-is stable and `earliest` only applies the first time it runs.
+The tape stores trades only, idempotent on timestamp and sequence number. The offset is
+committed after the insert, so a redelivered batch hits the key and changes nothing. This
+is the at-least-once delivery with an idempotent sink that
+[ADR-0006](adr/0006-recovery-republishes-unpublished-events.md) assumes of every
+projection. A row carries both order ids and the taker side but no user ids, since the
+tape is public.
 
-### Trades tape and candles ([ADR-0007](adr/0007-candles-from-trades-tape-in-timescaledb.md))
+Candles are a continuous aggregate over the tape, with open and close ordered by sequence
+number. A query unions the raw tail above the materialization watermark, so it sees the
+bucket being written. A refresh policy materializes the rest, including old trades
+replayed after downtime. An empty bucket has no row. The candle endpoint takes a range in
+epoch milliseconds and returns bucket starts in milliseconds.
 
-`KafkaTradeTapeSubscriber` is a batch listener: one `poll()` becomes one
-`RecordTrades.record(events)` call, `TradeTapeService` keeps the `TradeEvent`s (added and
-deleted orders are not part of the tape) and `JdbcTradeStore` writes them with a single
-`JdbcTemplate.batchUpdate` — `INSERT ... ON CONFLICT DO NOTHING` on the primary key
-`(ts, seq)`. The offset is committed after the listener returns (default `AckMode.BATCH`),
-so a crash between insert and commit redelivers a batch the key already rejects:
-at-least-once delivery plus an idempotent sink is the "exactly-once effect" ADR-0006
-assumes of every projection. `ts` is `event.timestamp` as `TIMESTAMPTZ`; the row also
-carries both order ids and the taker's side (`taker_side`, `BUY`/`SELL`) — no user ids,
-the tape is public data — so the table is the raw tape for later analysis.
+## Frontend
 
-Candles are not stored, they are the continuous aggregate `candles_5s` in `V1__init.sql`:
-`time_bucket('5 seconds', ts)`, `first(price, seq)` / `last(price, seq)` for open/close,
-`sum(quantity)` as `volume`, `sum(quantity * price)` as `quote_volume`, `count(*)` as
-`trade_count`. Real-time aggregation is on (`materialized_only = false`), so a query sees
-the bucket still being written by unioning the raw tail above the materialization
-watermark; the refresh policy (`start_offset` NULL, `end_offset` 10 s, every 15 s)
-materializes everything else, including old trades replayed after downtime. Empty
-buckets simply do not exist as rows.
+The UI is Vue 3 and TypeScript with Vite, Tailwind 4, shadcn-vue and lightweight-charts.
+The market view loads candle history over REST, then extends the last bar from each trade
+on the WebSocket. After a disconnect it reconnects and reloads history first, so the gap
+fills.
 
-`GET /marketdata/candles?from&to` (epoch millis, both optional: default the last hour,
-at most 24 hours, `from < to` or 400) runs `JdbcCandleRepository`'s range select on the
-view (`JdbcClient`, no JPA entity — a view has nothing for `ddl-auto: validate` to check)
-and returns `Candle` rows with `bucketStart` in **milliseconds**. `CandleHistoryTest`
-pins the aggregate's arithmetic and the idempotent insert against the real container.
+The candle logic is a DOM-free module, because the chart library needs a real canvas and
+fails under jsdom. It buckets trades on the same epoch grid as the database aggregate.
+The two rules must agree, or the last bar disagrees with history after a reload. A trade
+older than the last bar is ignored, since the chart rejects it. Prices render as raw
+integers, because no minor-unit scale exists yet.
 
-## `:frontend` — the trading UI
+REST goes through one HTTP client whose default prefix the dev server proxies to the
+gateway, so development needs no CORS. A 401 triggers one shared token refresh and a
+retry. If the refresh fails, the UI clears the tokens and routes to login. Auth endpoints
+are exempt, so a failed login shows its own 401. Problem details are decoded once into a
+status, a message and field errors.
 
-Vue 3 + TypeScript on Vite 8, pnpm, Tailwind 4, `lightweight-charts` 5 for the chart.
-Gradle's `node-gradle` plugin downloads Node/pnpm and runs `vue-tsc` + `vite build` into
-`frontend/build/dist`, so `./gradlew build` type-checks and builds the UI in CI; day-to-day
-work is `cd frontend && pnpm dev`, or `./gradlew :frontend:pnpmDev` to run the same Vite
-server through Gradle's downloaded Node.
+The auth forms validate with schemas that mirror the gateway's rules. Server field errors
+land under the same inputs as local ones. Tokens live in local storage, and the user
+counts as signed in while an access token is present. The gateway has no profile endpoint
+yet, so the user menu shows a placeholder label.
 
-The UI kit is shadcn-vue on reka-ui, vendored under `src/shared/ui/` (button, card, input,
-label, dropdown-menu). `layout/AppLayout.vue` wraps routed views with `AppNavbar.vue`;
-when signed in, the navbar's profile icon opens `layout/UserMenu.vue`, a reka-ui
-`DropdownMenu` (click-outside, Escape and keyboard navigation come from the library) with a
-`User` placeholder label and Sign out. The label stays a placeholder because the store holds
-only tokens and the gateway has no `/me`; it fills in once a profile endpoint or the balance
-projection lands.
+The dev server and the gateway are different origins, and the gateway's WebSocket accepts
+any origin.
 
-Tailwind 4 is wired through the `@tailwindcss/vite` plugin, whose entry point is a CSS
-file, not a config file — `src/assets/main.css` holds `@import "tailwindcss";` and
-`main.ts` imports it. There is no `tailwind.config.js` (v4 configures the theme in CSS).
+## Bot crowd
 
-`App.vue` is only a `<RouterView>` shell; `vue-router` maps `/` to
-`src/marketdata/MarketView.vue` and `/login`, `/register` to the auth views.
-`MarketView.vue` keeps only wiring: create the chart in `onMounted`, load candle history
-over REST into `series.setData()`, then open the raw `/marketdata` WebSocket and extend
-the last bar from each trade; reconnect after 2s unless unmounted (reloading history
-first, so the gap is filled), `chart.remove()` in `onUnmounted`. The chart instance lives
-in a `shallowRef` — a deep `ref` would proxy the library's internal canvases.
+The crowd is the first cut of the algorithmic crowd in thesis decisions D11 and D12. It
+has zero-intelligence traders only, Kafka mode only and no port abstraction yet. One
+process runs one virtual thread per bot, sharing one idempotent producer.
 
-REST goes through one axios instance (`src/shared/http.ts`) with `baseURL` from
-`VITE_API_URL`, defaulting to `/api`, which the Vite dev server proxies to
-`localhost:8080` with the prefix stripped — so the browser never needs CORS in
-development. The request interceptor attaches the access token from `localStorage`; the
-response interceptor turns a 401 into one refresh (`/auth/session/refresh`, deduplicated
-across concurrent requests) and a retry, then clears the tokens and routes to `/login` if
-the refresh fails. Auth endpoints themselves are exempt, so a failed login surfaces its own
-401 instead of triggering a refresh. Errors are decoded once, in
-`src/shared/apiError.ts`: a gateway `ProblemDetail` becomes `{status, message, fields}` —
-`message` from `detail` (falling back to `title`), `fields` from the validation `errors`
-list keyed by field — and anything without a response becomes a network error.
-`safeRequest` wraps an axios call into a `Result` so the auth store never throws.
+Each bot first deposits enough cash and tokens that funds never run out. It then places
+random limit orders around a mid price, sleeping a random interval between them. One
+producer on one partition keeps the deposits ahead of the orders. Bots bypass the gateway
+and JWT, so the crowd needs no database. Bot user ids start high enough never to collide
+with registered users.
 
-The auth pages share `AuthForm.vue` and the `useAuthForm` composable: zod schemas in
-`src/auth/validation.ts` mirror the gateway's rules (login checks presence only,
-registration also enforces the 8–72 password length), and server field errors land under
-the same inputs as local ones. Tokens live in `localStorage` via `useLocalStorage`
-(`src/auth/store.ts`, Pinia); `isAuthenticated` is derived from the presence of the access
-token — there is no `/me` endpoint yet.
-
-The conversion itself is `src/marketdata/candles.ts`, deliberately a plain module with no
-DOM: `lightweight-charts` needs a real canvas and throws under jsdom, so keeping the logic
-out of the component is what makes it testable. `toBar` maps a history row
-(`bucketStart` **milliseconds** → `UTCTimestamp` **seconds**, floored) and `applyTrade`
-is the client-side half of the candle definition: it buckets a trade's `timestamp` on the
-same epoch grid as `time_bucket('5 seconds')`, extends the open bar when the trade lands
-in it, opens a new one when it crosses the boundary, and returns the current bar untouched
-for a trade older than it — `series.update()` throws on a bar older than the last one.
-`isTrade` tells trade frames from cancel frames, which share the socket and carry no type
-discriminator. The two halves must agree: a drifted rule shows as a last bar that
-disagrees with history after a reload.
-
-Prices render as raw integers (`precision: 0`) because no minor-unit scale has been fixed
-anywhere in the system yet; when one is, this becomes `precision: 2, minMove: 0.01` plus a
-divide in the mapper.
-
-The WebSocket host defaults to `ws://localhost:8080` and is overridable with `VITE_WS_URL`,
-since the dev server (5173) and the gateway (8080) are different origins.
-`setAllowedOrigins("*")` on both handlers is what lets that handshake through.
-
-## `:agent-crowd` — the bot crowd
-
-The algorithmic crowd from the thesis plan (D11: one process, virtual threads, ABIDES
-proportions; D12: same port for Kafka and in-process modes). What exists is the first
-cut — zero-intelligence traders only, Kafka mode only, no port abstraction yet.
-
-`AgentCrowd.kt` (`main`) spawns `BOT_COUNT` `ZeroIntelligenceBot`s, one virtual thread
-each, sharing a single idempotent `KafkaProducer`. A bot first funds itself with two
-`DepositCommand`s (1 000 000 000 QUOTE, 1 000 000 BASE — large enough that NSF never
-fires) and then loops: random limit order (side 50/50, price uniform in
-`[MID_PRICE − PRICE_BAND, MID_PRICE + PRICE_BAND]`, quantity 1–10), sleep 50–500 ms.
-Deposits land before the bot's orders because one producer on one partition preserves
-order. Records are unkeyed, like the gateway's. Bot `userId`s start at 1 000 000 so they
-never collide with users registered through the gateway — the crowd bypasses the gateway
-and JWT altogether, so it needs no Postgres.
-
-Determinism: `SEED` seeds one `SplittableRandom`; each bot gets its own `split()`, so
-the same seed reproduces the same per-bot decision sequence regardless of scheduling.
-(The resulting market is still not bit-reproducible — inter-arrival timing on real
-threads is not.)
-
-Each bot numbers its orders with its own `clientOrderId` counter starting at 1, which is
-all it needs to cancel them (`CancelOrderCommand` addresses orders by `clientOrderId`,
-[ADR-0008](adr/0008-order-acknowledgements-and-client-order-id.md)). Missing before a
-market maker: the crowd does not consume `events.account` yet, so it doesn't know which
-of its orders are still open (`OrderAccepted`/`OrderRejected`, trades) and never
-cancels.
+One seed is split per bot, so the same seed reproduces each bot's decisions regardless of
+scheduling. The market is still not bit-reproducible, because timing on real threads is
+not. Each bot numbers its orders from 1. It does not consume the account stream yet, so it
+never knows which orders are open and never cancels.
 
 ## Durability and recovery
 
-Two deliberate durability layers ([ADR-0004](adr/0004-two-durability-layers.md)): the
-Kafka log decouples producers/consumers and gives replay to downstream consumers; the
-engine's own WAL gives deterministic single-threaded state reconstruction. The Kafka
-offset stored in every WAL record stitches them together idempotently.
+There are two durability layers ([ADR-0004](adr/0004-two-durability-layers.md)). The
+Kafka log decouples producers from consumers and gives downstream consumers replay. The
+WAL gives deterministic state reconstruction. The Kafka offset in every WAL record joins
+them idempotently.
 
-On startup `OrderService.recover()` replays the WAL in order through the **same
-`Engine.apply` as live processing** — re-running each place's reserve/match/settle (reproducing
-NSF rejections, [ADR-0005](adr/0005-nsf-verdict-at-apply.md)), each cancel's release,
-and each deposit — rebuilding book, ledger, id counter, and the source-offset watermark
-*before* the writer thread starts. Every replayed command's facts go out through
-`EngineOutput`; `FeedTranslator` renumbers them from the first WAL record, compares
-each event against the published-`seq` watermark of its stream that the runner read
-from Kafka, and republishes only what is above it
-([ADR-0006](adr/0006-recovery-republishes-unpublished-events.md),
-[ADR-0009](adr/0009-engine-emits-facts-wire-is-a-projection.md)); because the WAL
-carries the command timestamp, the republished bytes equal what the crashed run would
-have sent. On (re)assignment the consumer seeks to
-`lastSourceOffset() + 1`, so commands that were WAL-synced but whose offset commit was
-lost in a crash are not re-consumed; the engine additionally drops any command whose
-offset is `<= watermark` (idempotent apply), covering re-delivery inside one process
-lifetime.
+On startup the matching service reads the last sequence number of each feed topic from its
+header. Recovery then replays the WAL through the same engine as live processing. It
+rebuilds the book, the ledger, the order-id counter and the offset watermark before the
+writer starts. Every replayed fact goes out again. The translator renumbers from the first
+record and drops events at or below its stream's published watermark, only while recovering
+([ADR-0006](adr/0006-recovery-republishes-unpublished-events.md)). The WAL carries the
+timestamps, so the republished bytes equal what the crashed run would have sent. The
+service flushes once, then seeks past the last offset in the WAL.
 
-The crash window that used to lose events — after WAL `sync()`, before
-`producer.flush()` — is therefore closed on the next start. This rests on each feed
-topic being an ordered prefix of its event stream: constant key on `events.market`,
-`partitions: 1` on both topics, idempotent producer, single publishing thread. Splitting
-either topic into several partitions breaks the watermark read and needs a new ADR. The
-topic being complete does not make it the authority on money: the ledger is
-([ADR-0001](adr/0001-ledger-in-hot-path.md)).
+This closes the crash window between the WAL sync and the producer flush. The watermark
+check in the order service covers redelivery inside one process lifetime. Recovery
+requires each feed topic to be an ordered prefix of its stream. That holds through a
+constant key on the market feed, one partition per topic, an idempotent producer and one
+publishing thread. Splitting either topic needs a new ADR. The ledger stays the authority
+on money ([ADR-0001](adr/0001-ledger-in-hot-path.md)).
 
 ## Observability
 
-Prometheus scrapes `matching:9400` every 15s (`devops/prometheus.yml`); Grafana renders
-an orders/s dashboard, fully file-provisioned under `devops/grafana/` with a **fixed
-datasource `uid: prometheus`** — the fixed uid is what makes the dashboard portable;
-without it the panel binds to a random per-install datasource uid and breaks on
-clone/reset.
+Prometheus scrapes the matching service. Grafana renders an orders-per-second dashboard,
+provisioned from files with a fixed datasource uid. The fixed uid keeps the dashboard
+working across installs and resets.
 
-Note: `exchange_commands_processed_total` counts commands *ingested* from Kafka, not
-applied — a duplicate dropped by the watermark check still increments it.
+## Limits and defaults
+
+| What                       | Value                                                  |
+|----------------------------|--------------------------------------------------------|
+| Engine queue capacity      | 65 536 commands                                        |
+| Metrics port               | 9400                                                   |
+| Heartbeat interval         | 5 s                                                    |
+| Prometheus scrape interval | 15 s                                                   |
+| Candle bucket              | 5 s                                                    |
+| Candle refresh             | every 15 s, end offset 10 s, no start offset           |
+| Candle query range         | default the last hour, at most 24 h, start before end  |
+| Generated client order id  | below 2^53                                             |
+| WebSocket reconnect delay  | 2 s                                                    |
+| Bot deposit                | 1 000 000 000 quote, 1 000 000 base                    |
+| Bot order                  | quantity 1 to 10, price within the band around the mid |
+| Bot sleep between orders   | 50 to 500 ms                                           |
+| First bot user id          | 1 000 000                                              |
+
+Crowd settings and their defaults are in [operations.md](operations.md).

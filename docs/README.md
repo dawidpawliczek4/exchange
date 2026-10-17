@@ -14,6 +14,8 @@
 - [thesis-plan.md](thesis-plan.md) — the engineering-thesis plan this repo serves:
   scope, decisions R1–R20, schedule, cut order. Check it before proposing new scope.
 - [adr/](adr/README.md) — architecture decision records.
+- [STYLE_GUIDE.md](STYLE_GUIDE.md) — how to write here: docs pages, code comments, commit
+  messages.
 
 Script usage for the benchmark analysis pipeline lives next to the scripts:
 [benchmark/analysis/README.md](../benchmark/analysis/README.md).
