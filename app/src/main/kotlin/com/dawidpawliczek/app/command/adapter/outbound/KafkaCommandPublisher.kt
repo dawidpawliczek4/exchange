@@ -1,17 +1,17 @@
-package com.dawidpawliczek.app.order.adapter.outbound
+package com.dawidpawliczek.app.command.adapter.outbound
 
-import com.dawidpawliczek.app.order.application.port.outbound.OrderCommandPublisher
+import com.dawidpawliczek.app.command.application.port.outbound.CommandPublisher
 import com.dawidpawliczek.contracts.Topics
+import com.dawidpawliczek.contracts.command.Command
 import com.dawidpawliczek.contracts.command.CommandCodec
-import com.dawidpawliczek.contracts.command.OrderCommand
 import org.springframework.kafka.core.KafkaTemplate
 import org.springframework.stereotype.Component
 
 @Component
-class KafkaOrderCommandPublisher(
+class KafkaCommandPublisher(
     private val kafka: KafkaTemplate<String, ByteArray>,
-) : OrderCommandPublisher {
-    override fun publish(command: OrderCommand) {
+) : CommandPublisher {
+    override fun publish(command: Command) {
         kafka.send(Topics.COMMANDS, CommandCodec.encode(command))
     }
 }

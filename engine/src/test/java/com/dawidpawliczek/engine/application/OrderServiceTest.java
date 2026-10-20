@@ -6,8 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.dawidpawliczek.contracts.Asset;
 import com.dawidpawliczek.contracts.Side;
 import com.dawidpawliczek.contracts.command.CancelOrderCommand;
+import com.dawidpawliczek.contracts.command.Command;
 import com.dawidpawliczek.contracts.command.DepositCommand;
-import com.dawidpawliczek.contracts.command.OrderCommand;
 import com.dawidpawliczek.contracts.command.PlaceOrderCommand;
 import com.dawidpawliczek.engine.fact.Accepted;
 import com.dawidpawliczek.engine.fact.BalanceChanged;
@@ -52,7 +52,7 @@ class OrderServiceTest {
         }
     }
 
-    private static void submit(OrderService service, OrderCommand cmd, long offset) throws InterruptedException {
+    private static void submit(OrderService service, Command cmd, long offset) throws InterruptedException {
         service.submit(cmd, offset).join();
     }
 
@@ -71,7 +71,7 @@ class OrderServiceTest {
         return new PlaceOrderCommand(userId, clientOrderId, Side.BUY, price, false, quantity);
     }
 
-    private static Job job(OrderCommand cmd, long offset) {
+    private static Job job(Command cmd, long offset) {
         return new Job(cmd, offset, new CompletableFuture<>());
     }
 

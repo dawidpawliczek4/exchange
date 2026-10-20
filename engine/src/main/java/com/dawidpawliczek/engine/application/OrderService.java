@@ -1,8 +1,8 @@
 package com.dawidpawliczek.engine.application;
 
 import com.dawidpawliczek.contracts.command.CancelOrderCommand;
+import com.dawidpawliczek.contracts.command.Command;
 import com.dawidpawliczek.contracts.command.DepositCommand;
-import com.dawidpawliczek.contracts.command.OrderCommand;
 import com.dawidpawliczek.contracts.command.PlaceOrderCommand;
 import com.dawidpawliczek.engine.domain.Order;
 import com.dawidpawliczek.engine.ports.CommandLog;
@@ -20,7 +20,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.LongSupplier;
 
-record Job(OrderCommand cmd, long sourceOffset, CompletableFuture<Void> result) {}
+record Job(Command cmd, long sourceOffset, CompletableFuture<Void> result) {}
 
 public final class OrderService {
 
@@ -56,14 +56,14 @@ public final class OrderService {
         this.writerThread.start();
     }
 
-    public CompletableFuture<Void> submit(OrderCommand cmd, long sourceOffset) throws InterruptedException {
+    public CompletableFuture<Void> submit(Command cmd, long sourceOffset) throws InterruptedException {
         if (!running) return CompletableFuture.failedFuture(new IllegalStateException("engine stopped"));
         CompletableFuture<Void> box = new CompletableFuture<>();
         queue.put(new Job(cmd, sourceOffset, box));
         return box;
     }
 
-    public CompletableFuture<Void> submitOffer(OrderCommand cmd, long sourceOffset) throws InterruptedException {
+    public CompletableFuture<Void> submitOffer(Command cmd, long sourceOffset) throws InterruptedException {
         if (!running) return CompletableFuture.failedFuture(new IllegalStateException("engine stopped"));
         CompletableFuture<Void> box = new CompletableFuture<>();
         if (!queue.offer(new Job(cmd, sourceOffset, box))) {

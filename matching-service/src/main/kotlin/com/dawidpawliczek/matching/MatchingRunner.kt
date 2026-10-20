@@ -2,9 +2,9 @@ package com.dawidpawliczek.matching
 
 import com.dawidpawliczek.contracts.Topics
 import com.dawidpawliczek.contracts.command.CancelOrderCommand
+import com.dawidpawliczek.contracts.command.Command
 import com.dawidpawliczek.contracts.command.CommandCodec
 import com.dawidpawliczek.contracts.command.DepositCommand
-import com.dawidpawliczek.contracts.command.OrderCommand
 import com.dawidpawliczek.contracts.command.PlaceOrderCommand
 import com.dawidpawliczek.engine.application.OrderService
 import com.dawidpawliczek.matching.adapter.FeedTranslator
@@ -165,7 +165,7 @@ class MatchingRunner(
         }
     }
 
-    private fun incrementCounter(cmd: OrderCommand) {
+    private fun incrementCounter(cmd: Command) {
         when (cmd) {
             is PlaceOrderCommand -> placeCounter.increment()
             is CancelOrderCommand -> cancelCounter.increment()

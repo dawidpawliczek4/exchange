@@ -3,8 +3,8 @@ package com.dawidpawliczek.e2e
 import com.dawidpawliczek.app.ExchangeApplication
 import com.dawidpawliczek.app.auth.AuthTokens
 import com.dawidpawliczek.app.auth.user.UserRepository
+import com.dawidpawliczek.app.command.adapter.inbound.dto.PlaceOrderResponse
 import com.dawidpawliczek.app.marketData.application.model.Candle
-import com.dawidpawliczek.app.order.adapter.inbound.dto.PlaceOrderResponse
 import com.dawidpawliczek.contracts.Asset
 import com.dawidpawliczek.matching.MatchingRunner
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -213,7 +213,7 @@ class TradeFlowE2eTest {
         for (asset in Asset.entries) {
             client
                 .post()
-                .uri("/order/deposit")
+                .uri("/deposit")
                 .header("Authorization", "Bearer $token")
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(mapOf("asset" to asset.name, "quantity" to 1_000_000))

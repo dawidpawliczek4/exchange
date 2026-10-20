@@ -1,11 +1,11 @@
-package com.dawidpawliczek.app.order.adapter.inbound
+package com.dawidpawliczek.app.command.adapter.inbound
 
-import com.dawidpawliczek.app.order.adapter.inbound.dto.DepositRequest
-import com.dawidpawliczek.app.order.adapter.inbound.dto.DepositResponse
-import com.dawidpawliczek.app.order.adapter.inbound.dto.OrderRequest
-import com.dawidpawliczek.app.order.adapter.inbound.dto.PlaceOrderResponse
-import com.dawidpawliczek.app.order.application.port.inbound.OrderUseCase
-import com.dawidpawliczek.app.order.application.service.ClientOrderIds
+import com.dawidpawliczek.app.command.adapter.inbound.dto.DepositRequest
+import com.dawidpawliczek.app.command.adapter.inbound.dto.DepositResponse
+import com.dawidpawliczek.app.command.adapter.inbound.dto.PlaceOrderRequest
+import com.dawidpawliczek.app.command.adapter.inbound.dto.PlaceOrderResponse
+import com.dawidpawliczek.app.command.application.port.inbound.CommandUseCase
+import com.dawidpawliczek.app.command.application.service.ClientIds
 import com.dawidpawliczek.contracts.command.CancelOrderCommand
 import com.dawidpawliczek.contracts.command.DepositCommand
 import com.dawidpawliczek.contracts.command.PlaceOrderCommand
@@ -15,42 +15,40 @@ import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
-import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.web.bind.annotation.RestController
 
 @RestController
-@RequestMapping("/order")
-class OrderController(
-    private val orderService: OrderUseCase,
-    private val clientOrderIds: ClientOrderIds,
+class CommandController(
+    private val commandService: CommandUseCase,
+    private val clientIds: ClientIds,
 ) {
-    @PostMapping
+    @PostMapping("/order")
     @ResponseStatus(HttpStatus.ACCEPTED)
     fun postOrder(
         @AuthenticationPrincipal userId: Long,
-        @RequestBody orderRequest: OrderRequest,
+        @RequestBody placeOrderRequest: PlaceOrderRequest,
     ): PlaceOrderResponse {
-        val clientOrderId = orderRequest.clientOrderId ?: clientOrderIds.next()
-        orderService.placeOrder(
+        val clientOrderId = placeOrderRequest.clientOrderId ?: clientIds.next()
+        commandService.placeOrder(
             PlaceOrderCommand(
                 userId,
                 clientOrderId,
-                orderRequest.side,
-                orderRequest.price,
-                orderRequest.market,
-                orderRequest.quantity,
+                placeOrderRequest.side,
+                placeOrderRequest.price,
+                placeOrderRequest.market,
+                placeOrderRequest.quantity,
             ),
         )
         return PlaceOrderResponse(clientOrderId)
     }
 
-    @DeleteMapping("/{clientOrderId}")
+    @DeleteMapping("/order/{clientOrderId}")
     @ResponseStatus(HttpStatus.ACCEPTED)
     fun cancelOrder(
         @AuthenticationPrincipal userId: Long,
         @PathVariable clientOrderId: Long,
-    ) = orderService.cancelOrder(
+    ) = commandService.cancelOrder(
         CancelOrderCommand(
             userId,
             clientOrderId,
@@ -63,8 +61,8 @@ class OrderController(
         @AuthenticationPrincipal userId: Long,
         @RequestBody depositRequest: DepositRequest,
     ): DepositResponse {
-        val clientDepositId = depositRequest.clientDepositId ?: clientOrderIds.next()
-        orderService.deposit(
+        val clientDepositId = depositRequest.clientDepositId ?: clientIds.next()
+        commandService.deposit(
             DepositCommand(
                 userId,
                 clientDepositId,

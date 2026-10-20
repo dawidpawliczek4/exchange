@@ -3,9 +3,9 @@ package com.dawidpawliczek.agent
 import com.dawidpawliczek.contracts.Asset
 import com.dawidpawliczek.contracts.Side
 import com.dawidpawliczek.contracts.Topics
+import com.dawidpawliczek.contracts.command.Command
 import com.dawidpawliczek.contracts.command.CommandCodec
 import com.dawidpawliczek.contracts.command.DepositCommand
-import com.dawidpawliczek.contracts.command.OrderCommand
 import com.dawidpawliczek.contracts.command.PlaceOrderCommand
 import org.apache.kafka.clients.producer.KafkaProducer
 import org.apache.kafka.clients.producer.ProducerConfig
@@ -82,7 +82,7 @@ private class ZeroIntelligenceBot(
 
     private fun send(
         producer: KafkaProducer<String, ByteArray>,
-        command: OrderCommand,
+        command: Command,
     ) {
         producer.send(ProducerRecord(Topics.COMMANDS, CommandCodec.encode(command)))
     }

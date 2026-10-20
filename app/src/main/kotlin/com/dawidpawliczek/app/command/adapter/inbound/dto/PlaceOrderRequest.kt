@@ -1,8 +1,8 @@
-package com.dawidpawliczek.app.order.adapter.inbound.dto
+package com.dawidpawliczek.app.command.adapter.inbound.dto
 
 import com.dawidpawliczek.contracts.Side
 
-data class OrderRequest(
+data class PlaceOrderRequest(
     val side: Side,
     val price: Long,
     val market: Boolean,

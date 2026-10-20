@@ -41,9 +41,9 @@ demo:
     token=$(curl -sX POST localhost:8080/auth/credentials/register \
       -H 'Content-Type: application/json' \
       -d "{\"email\":\"demo+$RANDOM@example.com\",\"password\":\"password123\"}" | jq -r .accessToken)
-    curl -sX POST localhost:8080/order/deposit -H "Authorization: Bearer $token" \
+    curl -sX POST localhost:8080/deposit -H "Authorization: Bearer $token" \
       -H 'Content-Type: application/json' -d '{"asset":"QUOTE","quantity":1000000}'
-    curl -sX POST localhost:8080/order/deposit -H "Authorization: Bearer $token" \
+    curl -sX POST localhost:8080/deposit -H "Authorization: Bearer $token" \
       -H 'Content-Type: application/json' -d '{"asset":"BASE","quantity":1000}'
     for side in BUY SELL; do
       curl -sX POST localhost:8080/order -H "Authorization: Bearer $token" \

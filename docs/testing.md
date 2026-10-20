@@ -112,7 +112,7 @@ foreign-key order.
 
 | Test                        | Pins                                                                         |
 |-----------------------------|------------------------------------------------------------------------------|
-| `OrderControllerTest`       | order endpoints: happy path, invalid body with no publish, 401 without token |
+| `CommandControllerTest`     | order and deposit endpoints: happy path, invalid body, 401 without token     |
 | `CredentialsControllerTest` | registration and login                                                       |
 | `SessionControllerTest`     | refresh and logout, including refresh-token reuse after logout               |
 | `ProblemDetailShapeTest`    | the problem-detail shape for each error status and the JWT filter            |

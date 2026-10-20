@@ -18,8 +18,8 @@ public final class CommandCodec {
     private static final byte TYPE_CANCEL = 1;
     private static final byte TYPE_DEPOSIT = 2;
 
-    public static byte[] encode(OrderCommand orderCmd) {
-        return switch (orderCmd) {
+    public static byte[] encode(Command command) {
+        return switch (command) {
             case PlaceOrderCommand cmd -> {
                 ByteBuffer b = ByteBuffer.allocate(PLACE_SIZE);
                 b.put(TYPE_PLACE);
@@ -50,7 +50,7 @@ public final class CommandCodec {
         };
     }
 
-    public static OrderCommand decode(byte[] payload) {
+    public static Command decode(byte[] payload) {
         ByteBuffer b = ByteBuffer.wrap(payload);
         byte type = b.get();
         switch (type) {

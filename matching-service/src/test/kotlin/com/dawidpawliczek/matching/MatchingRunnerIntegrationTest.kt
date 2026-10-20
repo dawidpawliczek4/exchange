@@ -4,9 +4,9 @@ import com.dawidpawliczek.contracts.Asset
 import com.dawidpawliczek.contracts.Liquidity
 import com.dawidpawliczek.contracts.Side
 import com.dawidpawliczek.contracts.Topics
+import com.dawidpawliczek.contracts.command.Command
 import com.dawidpawliczek.contracts.command.CommandCodec
 import com.dawidpawliczek.contracts.command.DepositCommand
-import com.dawidpawliczek.contracts.command.OrderCommand
 import com.dawidpawliczek.contracts.command.PlaceOrderCommand
 import com.dawidpawliczek.contracts.event.AccountEvent
 import com.dawidpawliczek.contracts.event.AccountEventCodec
@@ -73,7 +73,7 @@ class MatchingRunnerIntegrationTest {
         }
     }
 
-    private fun produceCommands(vararg commands: OrderCommand) {
+    private fun produceCommands(vararg commands: Command) {
         KafkaProducer<String, ByteArray>(
             Properties().apply {
                 put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, kafka.bootstrapServers)
@@ -181,7 +181,7 @@ class MatchingRunnerIntegrationTest {
     ) = PlaceOrderCommand(2, nextClientOrderId++, Side.BUY, price, false, quantity)
 
     private fun seeds() =
-        arrayOf<OrderCommand>(
+        arrayOf<Command>(
             DepositCommand(1, 1, Asset.BASE, 1_000_000),
             DepositCommand(2, 1, Asset.QUOTE, 1_000_000),
         )

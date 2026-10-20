@@ -53,7 +53,7 @@ TOKEN=$(curl -sX POST localhost:8080/auth/credentials/register \
 
 # Fund that user with both assets
 for asset in QUOTE BASE; do
-  curl -X POST localhost:8080/order/deposit -H "Authorization: Bearer $TOKEN" \
+  curl -X POST localhost:8080/deposit -H "Authorization: Bearer $TOKEN" \
     -H 'Content-Type: application/json' -d "{\"asset\":\"$asset\",\"quantity\":1000000}"
 done
 
