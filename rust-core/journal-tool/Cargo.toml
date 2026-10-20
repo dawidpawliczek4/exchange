@@ -1,7 +1,0 @@
-[package]
-name = "journal-tool"
-edition.workspace = true
-version.workspace = true
-
-[dependencies]
-exchange-core = { path = "../core" }
