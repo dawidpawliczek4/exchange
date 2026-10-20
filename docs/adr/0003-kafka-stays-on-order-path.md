@@ -1,6 +1,6 @@
 # ADR-0003: Kafka stays on the order path
 
-Status: accepted (backfilled 2026-08-28; thesis decision D8)
+Status: accepted (backfilled 2026-08-28)
 
 ## Context
 
@@ -28,7 +28,7 @@ Kafka is measured cheaply instead of eliminated expensively: the same generator 
   "speak the codec on a topic", no engine changes.
 - The engine stays testable and benchmarkable in-process; `:matching-service` is a thin
   host, and the crowd can later run in two modes through the same port (via Kafka for
-  the platform/demo, in-process for million-order experiments — thesis D12).
+  the platform/demo, in-process for million-order experiments).
 - The order path inherits Kafka's delivery semantics; the WAL↔offset reconciliation in
   [ADR-0004](0004-two-durability-layers.md) is what makes redelivery safe.
 - A Disruptor-style no-Kafka hot path remains documented future work, not part of the

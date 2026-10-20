@@ -110,7 +110,7 @@ edits it and starts from an empty volume.
 ## Kubernetes
 
 The manifests are a kustomize base with a local and a GCP overlay. The base holds three
-namespaces and a Strimzi-managed Kafka with its two topics. It also holds the database,
+namespaces and a Strimzi-managed Kafka with its topics. It also holds the database,
 the matching service with its journal volume, the gateway, Prometheus and Grafana.
 
 The Strimzi operator is outside kustomize. `just strimzi` installs it, at the version

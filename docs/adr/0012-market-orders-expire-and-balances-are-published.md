@@ -8,16 +8,14 @@ Status: accepted · Date: 2026-09-30
 its own, as far as existing facts allowed. Three gaps needed the engine itself:
 
 - **The remainder of a market order vanished silently.** The book never rests a market
-  order, which was already the behaviour but had no record. `ledger-design.md` L4 only
-  mentions that the book drops the remainder. The owner could only infer the loss from
-  its own `OrderAccepted(market = true)`.
+  order, which was already the behaviour but had no record. The owner could only infer
+  the loss from its own `OrderAccepted(market = true)`.
 - **Malformed orders were reported as `NSF`.** Orders with `qty <= 0`, a limit
   `price <= 0`, or a limit `price × qty` that overflows `long` were rejected with `NSF`.
   The gateway already refuses the first two, but raw Kafka producers such as the bot crowd
   do not go through it.
 - **Balances were invisible.** `Ledger` mutated wallets and emitted nothing.
-  `ledger-design.md` had sketched `BalanceChangedEvent(available, reserved)`, but
-  reservations are implicit (L3): there is no `reserved` field.
+  Reservations are implicit: there is no `reserved` field to publish.
 
 Market-order semantics differ between venues. Crypto venues (Binance, Coinbase) treat a
 market order as immediate-or-cancel, and Binance reports the cancelled remainder as
@@ -88,11 +86,11 @@ Two alternatives were rejected:
 - Reserved funds are not on the wire. A widget that shows only balances must still follow
   open orders to show what is locked.
 - The "wallet exists" invariant of `release`/`settle` is asserted, not enforced by
-  construction. The R11 conservation property test is what verifies the bookkeeping.
+  construction. A conservation property test is what verifies the bookkeeping.
 - Further work, recorded in `docs/thesis-plan.md`:
   - type-level reservations: `reserve` returns a `Reservation` that the order carries, and
     `release`/`settle` take it, so a release without a reservation does not compile;
   - together with them, an explicit `reserved` field and `BalanceChanged(available,
     reserved)` with a `reserved >= 0` assertion.
 - The WAL and the commands are unchanged. The account wire only gains types 7 and 8 and a
-  reason byte; the layout freeze (golden bytes, R19) follows as a separate step.
+  reason byte; the layout freeze (golden bytes) follows as a separate step.

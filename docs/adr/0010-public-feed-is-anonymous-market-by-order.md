@@ -15,7 +15,7 @@ has opt-in attribution per order). A participant learns about their own fills pr
 
 It **could not rebuild a book**. Nothing said that an order had rested. A consumer saw
 trades and cancels against order ids it had never been introduced to. The planned L2 book
-projection (`GET /marketdata/book`, R17) and a thesis-level claim that "any consumer can
+projection (`GET /marketdata/book`) and a thesis-level claim that "any consumer can
 rebuild the book from the feed" were impossible.
 
 [ADR-0009](0009-engine-emits-facts-wire-is-a-projection.md) made the fix a wire-only

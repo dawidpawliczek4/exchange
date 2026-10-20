@@ -18,9 +18,9 @@ decoded `WalRecord` on replay.
 
 The next steps need the exchange on its own:
 
-- **Checkpointing (R18)** snapshots the exchange state, which should be one object rather
+- **Checkpointing** snapshots the exchange state, which should be one object rather
   than fields picked out of a class that also holds a queue and a thread.
-- **DST and the conservation property tests (R11)** apply thousands of commands
+- **DST and the conservation property tests** apply thousands of commands
   synchronously and check invariants between them. A writer thread, a queue and a
   command log only get in the way.
 

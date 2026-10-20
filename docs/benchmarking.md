@@ -145,7 +145,7 @@ number.
 - [ ] A sampling-mode benchmark for micro-level percentiles
 - [ ] Gaussian price generator with sigma as a parameter, generated once per trial
 - [ ] Pre-fill the book to a given depth before measuring
-- [ ] Latency harness on the file WAL: group fsync, per-record fsync and none, measurement 3 of the thesis plan
+- [ ] Latency harness on the file WAL: group fsync, per-record fsync and none, the layered engine measurement of the [thesis plan](thesis-plan.md#f-measurements)
 - [ ] A/B of the book harness without the open-order index; if it explains the 23 ns/op, try a primitive-keyed map
 - [ ] Second before and after pair for the dropped monitor
 - [ ] Re-run every sweep on the measurement machine after code freeze

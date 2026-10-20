@@ -61,8 +61,8 @@ not introduced until something needs them.
 
 ## Consequences
 
-- The candle is defined once, in SQL, and every consumer — chart history, the live bar,
-  later the LLM traders' prompts and the thesis analysis — reads the same numbers.
+- The candle is defined once, in SQL, and every consumer — chart history, the live bar
+  and the thesis analysis — reads the same numbers.
 - Replay determinism and crash durability stop being gateway concerns: the tape is
   idempotent by `seq`, the aggregate is a pure function of the tape.
 - The trades tape is the raw dataset for the thesis; no separate Kafka dump is needed.
@@ -84,4 +84,4 @@ not introduced until something needs them.
 - Read cost of the open bucket grows with trades per bucket (real-time aggregation
   scans the unmaterialized tail); at 5-second buckets that is bounded and small.
 - This is a deliberate step beyond `docs/thesis-plan.md`'s stack list; it stays within
-  its scope (a chart that looks like a market, candles for the LLM prompt).
+  its scope (a chart that looks like a market).

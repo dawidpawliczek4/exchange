@@ -251,10 +251,9 @@ liveness.
 ### Orders and auth
 
 The gateway publishes place, cancel and deposit commands to the commands topic. Each
-returns 202 before the command is durable; acknowledgement after durability is planned as
-thesis decision D10. A place or deposit without a client id gets a random one below 2^53,
-so it survives a JavaScript number. The response echoes the id, so the caller can cancel
-an order or match a deposit to its outcome
+returns 202 before the command is durable. A place or deposit without a client id gets
+a random one below 2^53, so it survives a JavaScript number. The response echoes the id,
+so the caller can cancel an order or match a deposit to its outcome
 ([ADR-0014](adr/0014-deposits-carry-a-client-deposit-id-for-correlation-only.md)).
 
 Auth is stateless JWT with the user id as subject. Register, login, refresh and logout
@@ -339,8 +338,8 @@ any origin.
 
 ## Bot crowd
 
-The crowd is the first cut of the algorithmic crowd in thesis decisions D11 and D12. It
-has zero-intelligence traders only, Kafka mode only and no port abstraction yet. One
+The crowd has zero-intelligence traders only, Kafka mode only and no port abstraction
+yet. A market maker is planned in the [thesis plan](thesis-plan.md#d-crowd). One
 process runs one virtual thread per bot, sharing one idempotent producer.
 
 Each bot first deposits enough cash and tokens that funds never run out. It then places

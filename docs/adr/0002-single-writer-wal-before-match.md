@@ -19,8 +19,8 @@ advance the watermark, and only then match and complete the futures.
 
 One logical transaction = one WAL record, applied by one thread — replay is sequential
 re-execution and reproduces the exact state, including assigned order ids (ids are
-assigned before logging). This also settles the multi-instrument question in advance
-(thesis D7): one writer for *all* instruments (`symbol → OrderBook`), because sharding
+assigned before logging). This also settles the multi-instrument question in advance:
+one writer for *all* instruments (`symbol → OrderBook`), because sharding
 per instrument would split the WAL and break cross-instrument ledger atomicity, while a
 single thread has throughput headroom to spare (see
 [benchmarking.md](../benchmarking.md)).

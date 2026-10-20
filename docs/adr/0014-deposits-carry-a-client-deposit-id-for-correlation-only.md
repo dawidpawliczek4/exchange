@@ -38,6 +38,6 @@ generates one below 2^53, as for orders. The 202 response always returns the id.
   to 42B. Existing journals and topics must be wiped once.
 - A retried deposit can credit twice. For a faucet that is harmless and deliberately
   given up.
-- A lookup by id needs the account projection planned in R17 to keep deposit history by
+- A lookup by id needs the account projection planned in the gateway to keep deposit history by
   id, not only balances.
 - The crowd deposits with fixed ids per bot.

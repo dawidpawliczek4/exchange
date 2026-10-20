@@ -1,12 +1,12 @@
 # ADR-0005: NSF verdict at apply — rejected attempts reach the WAL
 
-Status: accepted (2026-08-31; supersedes ledger-design.md decision L5)
+Status: accepted (2026-08-31)
 
 ## Context
 
 With balances in the hot path ([ADR-0001](0001-ledger-in-hot-path.md)), a
 `PlaceOrderCommand` needs a funds check (reserve) before it may touch the book. The
-ledger design (L5) originally placed that check *before* the WAL append: an uncovered
+original ledger design placed that check *before* the WAL append: an uncovered
 order would be rejected with no WAL record at all, on the argument that a rejection is
 not a state change.
 

@@ -7,7 +7,7 @@ Status: accepted · Date: 2026-09-26
 The engine assigns order ids at WAL-append time, and before this decision only public
 trades and cancels carried them. An order that rested without trading had an id its owner
 could not learn, so it could not be cancelled. That blocked a market maker in the crowd and
-the "own orders with cancel" view of R17.
+the planned "own orders with cancel" view.
 
 An acknowledgement event has to be correlated with the command that caused it. Three
 variants were considered:
