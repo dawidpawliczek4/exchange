@@ -87,23 +87,6 @@ public final class Engine {
         return withBalances(facts, touched);
     }
 
-    private static boolean isInvalid(Order order) {
-        if (order.quantity() <= 0) return true;
-        if (order.isMarket()) return false;
-        return order.price() <= 0 || limitCost(order.price(), order.quantity()) < 0;
-    }
-
-    private List<Fact> withBalances(List<Fact> facts, TouchedBalances touched) {
-        for (var t : touched.list()) {
-            facts.add(new BalanceChanged(t.userId(), t.asset(), ledger.balanceOf(t.userId(), t.asset())));
-        }
-        return facts;
-    }
-
-    private List<Fact> rejected(Order order, RejectReason reason) {
-        return List.of(new Rejected(order.userId(), order.clientOrderId(), reason));
-    }
-
     private List<Fact> applyCancel(long clientOrderId, long userId) {
         Order cancelled = orderBook.cancel(userId, clientOrderId);
         if (cancelled == null) {
@@ -134,6 +117,23 @@ public final class Engine {
         List<Fact> facts = new ArrayList<>();
         facts.add(new Deposited(userId, clientDepositId, asset, quantity));
         return withBalances(facts, touched);
+    }
+
+    private List<Fact> withBalances(List<Fact> facts, TouchedBalances touched) {
+        for (var t : touched.list()) {
+            facts.add(new BalanceChanged(t.userId(), t.asset(), ledger.balanceOf(t.userId(), t.asset())));
+        }
+        return facts;
+    }
+
+    private List<Fact> rejected(Order order, RejectReason reason) {
+        return List.of(new Rejected(order.userId(), order.clientOrderId(), reason));
+    }
+
+    private static boolean isInvalid(Order order) {
+        if (order.quantity() <= 0) return true;
+        if (order.isMarket()) return false;
+        return order.price() <= 0 || limitCost(order.price(), order.quantity()) < 0;
     }
 
     private static long limitCost(long price, long quantity) {
