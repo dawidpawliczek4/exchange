@@ -154,7 +154,7 @@ class FeedTranslator(
                 }
 
                 is BalanceChangedFact -> {
-                    account += BalanceChanged(++accountSeq, timestamp, fact.userId(), fact.asset(), fact.balance())
+                    account += BalanceChanged(++accountSeq, timestamp, fact.userId(), fact.asset(), fact.available(), fact.reserved())
                 }
 
                 is Cancelled -> {

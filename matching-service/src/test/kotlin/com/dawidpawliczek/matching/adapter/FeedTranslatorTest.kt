@@ -206,9 +206,9 @@ class FeedTranslatorTest {
                     Accepted(3, 9, 42, Side.SELL, 0, true, 8),
                     Matched(1, 7, 11, 3, 9, 42, Side.SELL, 100, 5),
                     Expired(3, 9, 42, Side.SELL, 3),
-                    BalanceChangedFact(9, Asset.BASE, 995),
-                    BalanceChangedFact(7, Asset.BASE, 1005),
-                    BalanceChangedFact(9, Asset.QUOTE, 1500),
+                    BalanceChangedFact(9, Asset.BASE, 995, 100),
+                    BalanceChangedFact(7, Asset.BASE, 1005, 105),
+                    BalanceChangedFact(9, Asset.QUOTE, 1500, 9920),
                 ),
             )
 
@@ -216,9 +216,9 @@ class FeedTranslatorTest {
         assertEquals(
             listOf(
                 OrderExpired(4, ts, 9, 42, 3, 3),
-                BalanceChanged(5, ts, 9, Asset.BASE, 995),
-                BalanceChanged(6, ts, 7, Asset.BASE, 1005),
-                BalanceChanged(7, ts, 9, Asset.QUOTE, 1500),
+                BalanceChanged(5, ts, 9, Asset.BASE, 995, 100),
+                BalanceChanged(6, ts, 7, Asset.BASE, 1005, 105),
+                BalanceChanged(7, ts, 9, Asset.QUOTE, 1500, 9920),
             ),
             translated.account.drop(3),
         )

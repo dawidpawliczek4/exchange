@@ -67,10 +67,10 @@ class EngineTest {
         @Test
         void creditReportsTheNewBalance() {
             assertEquals(
-                    List.of(new Deposited(7, 501, Asset.QUOTE, 100), new BalanceChanged(7, Asset.QUOTE, 100)),
+                    List.of(new Deposited(7, 501, Asset.QUOTE, 100), new BalanceChanged(7, Asset.QUOTE, 100, 0)),
                     engine.apply(deposit(7, 501, Asset.QUOTE, 100)));
             assertEquals(
-                    List.of(new Deposited(7, 502, Asset.QUOTE, 50), new BalanceChanged(7, Asset.QUOTE, 150)),
+                    List.of(new Deposited(7, 502, Asset.QUOTE, 50), new BalanceChanged(7, Asset.QUOTE, 150, 0)),
                     engine.apply(deposit(7, 502, Asset.QUOTE, 50)));
         }
 
@@ -138,9 +138,10 @@ class EngineTest {
                             new Accepted(2, 7, 1, Side.SELL, 100, false, 10),
                             new Matched(0, 9, 1, 2, 7, 1, Side.SELL, 100, 5),
                             new Rested(2, 7, 1, Side.SELL, 100, 5),
-                            new BalanceChanged(7, Asset.BASE, SEED - 10),
-                            new BalanceChanged(9, Asset.BASE, SEED + 5),
-                            new BalanceChanged(7, Asset.QUOTE, SEED + 500)),
+                            new BalanceChanged(7, Asset.BASE, SEED - 10, 5),
+                            new BalanceChanged(9, Asset.BASE, SEED + 5, 0),
+                            new BalanceChanged(9, Asset.QUOTE, SEED - 500, 0),
+                            new BalanceChanged(7, Asset.QUOTE, SEED + 500, 0)),
                     engine.apply(sell(2, 7, 1, 100, 10)));
         }
 
@@ -153,7 +154,7 @@ class EngineTest {
                     List.of(
                             new Accepted(1, 9, 1, Side.BUY, 100, false, 5),
                             new Rested(1, 9, 1, Side.BUY, 100, 5),
-                            new BalanceChanged(9, Asset.QUOTE, SEED - 500)),
+                            new BalanceChanged(9, Asset.QUOTE, SEED - 500, 500)),
                     engine.apply(buy(1, 9, 1, 100, 5)));
         }
 
@@ -169,7 +170,7 @@ class EngineTest {
                     List.of(
                             new Accepted(3, 7, 1, Side.SELL, 100, false, 5),
                             new Rested(3, 7, 1, Side.SELL, 100, 5),
-                            new BalanceChanged(7, Asset.BASE, SEED - 10)),
+                            new BalanceChanged(7, Asset.BASE, SEED - 10, 5)),
                     engine.apply(sell(3, 7, 1, 100, 5)));
         }
     }
@@ -186,9 +187,10 @@ class EngineTest {
                     List.of(
                             new Accepted(1, 9, 1, Side.BUY, 100, false, 5),
                             new Matched(0, 7, 1, 1, 9, 1, Side.BUY, 100, 5),
-                            new BalanceChanged(9, Asset.QUOTE, SEED - 500),
-                            new BalanceChanged(9, Asset.BASE, SEED + 5),
-                            new BalanceChanged(7, Asset.QUOTE, SEED + 500)),
+                            new BalanceChanged(9, Asset.QUOTE, SEED - 500, 0),
+                            new BalanceChanged(9, Asset.BASE, SEED + 5, 0),
+                            new BalanceChanged(7, Asset.QUOTE, SEED + 500, 0),
+                            new BalanceChanged(7, Asset.BASE, SEED - 5, 0)),
                     engine.apply(buy(1, 9, 1, 100, 5)));
         }
 
@@ -201,9 +203,10 @@ class EngineTest {
                     List.of(
                             new Accepted(1, 9, 1, Side.BUY, 105, false, 5),
                             new Matched(0, 7, 1, 1, 9, 1, Side.BUY, 100, 5),
-                            new BalanceChanged(9, Asset.QUOTE, SEED - 500),
-                            new BalanceChanged(9, Asset.BASE, SEED + 5),
-                            new BalanceChanged(7, Asset.QUOTE, SEED + 500)),
+                            new BalanceChanged(9, Asset.QUOTE, SEED - 500, 0),
+                            new BalanceChanged(9, Asset.BASE, SEED + 5, 0),
+                            new BalanceChanged(7, Asset.QUOTE, SEED + 500, 0),
+                            new BalanceChanged(7, Asset.BASE, SEED - 5, 0)),
                     engine.apply(buy(1, 9, 1, 105, 5)));
         }
 
@@ -217,9 +220,10 @@ class EngineTest {
                             new Accepted(1, 9, 1, Side.BUY, 100, false, 8),
                             new Matched(0, 7, 1, 1, 9, 1, Side.BUY, 100, 5),
                             new Rested(1, 9, 1, Side.BUY, 100, 3),
-                            new BalanceChanged(9, Asset.QUOTE, SEED - 800),
-                            new BalanceChanged(9, Asset.BASE, SEED + 5),
-                            new BalanceChanged(7, Asset.QUOTE, SEED + 500)),
+                            new BalanceChanged(9, Asset.QUOTE, SEED - 800, 300),
+                            new BalanceChanged(9, Asset.BASE, SEED + 5, 0),
+                            new BalanceChanged(7, Asset.QUOTE, SEED + 500, 0),
+                            new BalanceChanged(7, Asset.BASE, SEED - 5, 0)),
                     engine.apply(buy(1, 9, 1, 100, 8)));
         }
 
@@ -231,7 +235,7 @@ class EngineTest {
                     List.of(
                             new Accepted(0, 9, 1, Side.BUY, 100, false, 5),
                             new Rested(0, 9, 1, Side.BUY, 100, 5),
-                            new BalanceChanged(9, Asset.QUOTE, SEED - 500)),
+                            new BalanceChanged(9, Asset.QUOTE, SEED - 500, 500)),
                     engine.apply(buy(0, 9, 1, 100, 5)));
         }
 
@@ -244,8 +248,8 @@ class EngineTest {
                     List.of(
                             new Accepted(1, 7, 2, Side.BUY, 100, false, 5),
                             new Matched(0, 7, 1, 1, 7, 2, Side.BUY, 100, 5),
-                            new BalanceChanged(7, Asset.QUOTE, SEED),
-                            new BalanceChanged(7, Asset.BASE, SEED)),
+                            new BalanceChanged(7, Asset.QUOTE, SEED, 0),
+                            new BalanceChanged(7, Asset.BASE, SEED, 0)),
                     engine.apply(buy(1, 7, 2, 100, 5)));
         }
     }
@@ -263,9 +267,10 @@ class EngineTest {
                             new Accepted(1, 7, 1, Side.SELL, 0, true, 8),
                             new Matched(0, 9, 1, 1, 7, 1, Side.SELL, 100, 5),
                             new Expired(1, 7, 1, Side.SELL, 3),
-                            new BalanceChanged(7, Asset.BASE, SEED - 5),
-                            new BalanceChanged(9, Asset.BASE, SEED + 5),
-                            new BalanceChanged(7, Asset.QUOTE, SEED + 500)),
+                            new BalanceChanged(7, Asset.BASE, SEED - 5, 0),
+                            new BalanceChanged(9, Asset.BASE, SEED + 5, 0),
+                            new BalanceChanged(9, Asset.QUOTE, SEED - 500, 0),
+                            new BalanceChanged(7, Asset.QUOTE, SEED + 500, 0)),
                     engine.apply(market(1, 7, 1, Side.SELL, 8)));
         }
 
@@ -280,10 +285,12 @@ class EngineTest {
                             new Accepted(2, 9, 1, Side.BUY, 0, true, 8),
                             new Matched(0, 7, 1, 2, 9, 1, Side.BUY, 100, 5),
                             new Matched(1, 8, 1, 2, 9, 1, Side.BUY, 101, 3),
-                            new BalanceChanged(9, Asset.QUOTE, SEED - 803),
-                            new BalanceChanged(9, Asset.BASE, SEED + 8),
-                            new BalanceChanged(7, Asset.QUOTE, SEED + 500),
-                            new BalanceChanged(8, Asset.QUOTE, SEED + 303)),
+                            new BalanceChanged(9, Asset.QUOTE, SEED - 803, 0),
+                            new BalanceChanged(9, Asset.BASE, SEED + 8, 0),
+                            new BalanceChanged(7, Asset.QUOTE, SEED + 500, 0),
+                            new BalanceChanged(7, Asset.BASE, SEED - 5, 0),
+                            new BalanceChanged(8, Asset.QUOTE, SEED + 303, 0),
+                            new BalanceChanged(8, Asset.BASE, SEED - 5, 2)),
                     engine.apply(market(2, 9, 1, Side.BUY, 8)));
         }
 
@@ -304,13 +311,13 @@ class EngineTest {
             engine.apply(buy(0, 9, 1, 100, 5));
 
             assertEquals(
-                    List.of(new Cancelled(0, 9, 1, Side.BUY, 100, 5), new BalanceChanged(9, Asset.QUOTE, SEED)),
+                    List.of(new Cancelled(0, 9, 1, Side.BUY, 100, 5), new BalanceChanged(9, Asset.QUOTE, SEED, 0)),
                     engine.apply(cancel(9, 1)));
             assertEquals(
                     List.of(
                             new Accepted(1, 7, 1, Side.SELL, 100, false, 5),
                             new Rested(1, 7, 1, Side.SELL, 100, 5),
-                            new BalanceChanged(7, Asset.BASE, SEED - 5)),
+                            new BalanceChanged(7, Asset.BASE, SEED - 5, 5)),
                     engine.apply(sell(1, 7, 1, 100, 5)));
         }
 
@@ -322,18 +329,21 @@ class EngineTest {
                     List.of(
                             new Accepted(0, 9, 1, Side.BUY, 100, false, 10),
                             new Rested(0, 9, 1, Side.BUY, 100, 10),
-                            new BalanceChanged(9, Asset.QUOTE, SEED - 1000)),
+                            new BalanceChanged(9, Asset.QUOTE, SEED - 1000, 1000)),
                     engine.apply(buy(0, 9, 1, 100, 10)));
             assertEquals(
                     List.of(
                             new Accepted(1, 7, 1, Side.SELL, 100, false, 6),
                             new Matched(0, 9, 1, 1, 7, 1, Side.SELL, 100, 6),
-                            new BalanceChanged(7, Asset.BASE, SEED - 6),
-                            new BalanceChanged(9, Asset.BASE, SEED + 6),
-                            new BalanceChanged(7, Asset.QUOTE, SEED + 600)),
+                            new BalanceChanged(7, Asset.BASE, SEED - 6, 0),
+                            new BalanceChanged(9, Asset.BASE, SEED + 6, 0),
+                            new BalanceChanged(9, Asset.QUOTE, SEED - 1000, 400),
+                            new BalanceChanged(7, Asset.QUOTE, SEED + 600, 0)),
                     engine.apply(sell(1, 7, 1, 100, 6)));
             assertEquals(
-                    List.of(new Cancelled(0, 9, 1, Side.BUY, 100, 4), new BalanceChanged(9, Asset.QUOTE, SEED - 600)),
+                    List.of(
+                            new Cancelled(0, 9, 1, Side.BUY, 100, 4),
+                            new BalanceChanged(9, Asset.QUOTE, SEED - 600, 0)),
                     engine.apply(cancel(9, 1)));
         }
 

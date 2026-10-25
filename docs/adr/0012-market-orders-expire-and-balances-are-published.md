@@ -1,6 +1,6 @@
 # ADR-0012: Market orders expire visibly, malformed orders are `INVALID_ORDER`, balances are published per command
 
-Status: accepted · Date: 2026-09-30
+Status: accepted · Date: 2026-09-30 · "Available balance only" and "up to three balances per trade" superseded by [ADR-0015](0015-reserved-in-wallet.md)
 
 ## Context
 

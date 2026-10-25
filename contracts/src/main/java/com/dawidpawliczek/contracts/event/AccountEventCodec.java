@@ -21,7 +21,7 @@ public final class AccountEventCodec {
     //                                 [1B side][1B liquidity][8B price][8B qty]
     // order cancelled  (type 6, 49B): [header][8B userId][8B clientOrderId][8B orderId][8B cancelledQty]
     // order expired    (type 7, 49B): [header][8B userId][8B clientOrderId][8B orderId][8B expiredQty]
-    // balance changed  (type 8, 34B): [header][8B userId][1B asset][8B balance]
+    // balance changed  (type 8, 42B): [header][8B userId][1B asset][8B available][8B reserved]
     private static final int HEADER_SIZE = 8 + 8 + 1;
     private static final int DEPOSIT_BODY_SIZE = 8 + 8 + 1 + 8;
     private static final int ORDER_REJECTED_BODY_SIZE = 8 + 8 + 1;
@@ -30,7 +30,7 @@ public final class AccountEventCodec {
     private static final int ORDER_FILLED_BODY_SIZE = 8 + 8 + 8 + 1 + 1 + 8 + 8;
     private static final int ORDER_CANCELLED_BODY_SIZE = 8 + 8 + 8 + 8;
     private static final int ORDER_EXPIRED_BODY_SIZE = 8 + 8 + 8 + 8;
-    private static final int BALANCE_CHANGED_BODY_SIZE = 8 + 1 + 8;
+    private static final int BALANCE_CHANGED_BODY_SIZE = 8 + 1 + 8 + 8;
     private static final byte TYPE_DEPOSIT_ACCEPTED = 0;
     private static final byte TYPE_DEPOSIT_REJECTED = 1;
     private static final byte TYPE_ORDER_REJECTED = 2;
@@ -109,7 +109,8 @@ public final class AccountEventCodec {
                 b.put(TYPE_BALANCE_CHANGED);
                 b.putLong(c.userId());
                 b.put(assetByte(c.asset()));
-                b.putLong(c.balance());
+                b.putLong(c.available());
+                b.putLong(c.reserved());
             }
         }
         return b.array();
@@ -154,7 +155,8 @@ public final class AccountEventCodec {
                 new OrderCancelled(seq, timestamp, b.getLong(), b.getLong(), b.getLong(), b.getLong());
             case TYPE_ORDER_EXPIRED ->
                 new OrderExpired(seq, timestamp, b.getLong(), b.getLong(), b.getLong(), b.getLong());
-            case TYPE_BALANCE_CHANGED -> new BalanceChanged(seq, timestamp, b.getLong(), asset(b.get()), b.getLong());
+            case TYPE_BALANCE_CHANGED ->
+                new BalanceChanged(seq, timestamp, b.getLong(), asset(b.get()), b.getLong(), b.getLong());
             default -> throw new IllegalArgumentException("Unknown account event type: " + type);
         };
     }

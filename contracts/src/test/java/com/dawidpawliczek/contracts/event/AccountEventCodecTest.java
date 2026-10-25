@@ -85,7 +85,7 @@ class AccountEventCodecTest {
 
     @Test
     void balanceChangedRoundTrip() {
-        var event = new BalanceChanged(19, 1_700_000_000_012L, 42, Asset.BASE, 995);
+        var event = new BalanceChanged(19, 1_700_000_000_012L, 42, Asset.BASE, 995, 5);
         assertEquals(event, AccountEventCodec.decode(AccountEventCodec.encode(event)));
     }
 
@@ -100,7 +100,7 @@ class AccountEventCodecTest {
                 59, AccountEventCodec.encode(new OrderFilled(1, 0, 42, 1, 2, Side.BUY, Liquidity.TAKER, 1, 1)).length);
         assertEquals(49, AccountEventCodec.encode(new OrderCancelled(1, 0, 42, 1, 2, 1)).length);
         assertEquals(49, AccountEventCodec.encode(new OrderExpired(1, 0, 42, 1, 2, 1)).length);
-        assertEquals(34, AccountEventCodec.encode(new BalanceChanged(1, 0, 42, Asset.QUOTE, 1)).length);
+        assertEquals(42, AccountEventCodec.encode(new BalanceChanged(1, 0, 42, Asset.QUOTE, 1, 1)).length);
     }
 
     @Test

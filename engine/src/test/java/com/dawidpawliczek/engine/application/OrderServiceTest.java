@@ -89,10 +89,10 @@ class OrderServiceTest {
                 List.of(
                         new Accepted(0, 7, 1, Side.SELL, 100, false, 5),
                         new Rested(0, 7, 1, Side.SELL, 100, 5),
-                        new BalanceChanged(7, Asset.BASE, SEED - 5),
+                        new BalanceChanged(7, Asset.BASE, SEED - 5, 5),
                         new Accepted(1, 7, 2, Side.SELL, 100, false, 5),
                         new Rested(1, 7, 2, Side.SELL, 100, 5),
-                        new BalanceChanged(7, Asset.BASE, SEED - 10)),
+                        new BalanceChanged(7, Asset.BASE, SEED - 10, 10)),
                 output.drainAll());
         service.close();
     }
@@ -121,18 +121,19 @@ class OrderServiceTest {
                     List.of(
                             List.of(
                                     new Deposited(42, 77, Asset.QUOTE, 1000),
-                                    new BalanceChanged(42, Asset.QUOTE, 1000)),
+                                    new BalanceChanged(42, Asset.QUOTE, 1000, 0)),
                             List.of(new Rejected(55, 1, RejectReason.NSF)),
                             List.of(
                                     new Accepted(1, 7, 1, Side.SELL, 100, false, 5),
                                     new Rested(1, 7, 1, Side.SELL, 100, 5),
-                                    new BalanceChanged(7, Asset.BASE, SEED - 5)),
+                                    new BalanceChanged(7, Asset.BASE, SEED - 5, 5)),
                             List.of(
                                     new Accepted(2, 9, 1, Side.BUY, 100, false, 5),
                                     new Matched(1, 7, 1, 2, 9, 1, Side.BUY, 100, 5),
-                                    new BalanceChanged(9, Asset.QUOTE, SEED - 500),
-                                    new BalanceChanged(9, Asset.BASE, SEED + 5),
-                                    new BalanceChanged(7, Asset.QUOTE, SEED + 500))),
+                                    new BalanceChanged(9, Asset.QUOTE, SEED - 500, 0),
+                                    new BalanceChanged(9, Asset.BASE, SEED + 5, 0),
+                                    new BalanceChanged(7, Asset.QUOTE, SEED + 500, 0),
+                                    new BalanceChanged(7, Asset.BASE, SEED - 5, 0))),
                     output.drainEmitted().stream().map(Emitted::facts).toList());
             assertEquals(8, log.size());
             assertEquals(13, service.lastSourceOffset());
@@ -159,7 +160,7 @@ class OrderServiceTest {
                             List.of(
                                     new Accepted(0, 7, 1, Side.SELL, 100, false, 5),
                                     new Rested(0, 7, 1, Side.SELL, 100, 5),
-                                    new BalanceChanged(7, Asset.BASE, SEED - 5))),
+                                    new BalanceChanged(7, Asset.BASE, SEED - 5, 5))),
                     output.drainEmitted().stream().map(Emitted::facts).toList());
             assertEquals(4, log.size());
             assertEquals(11, service.lastSourceOffset());
@@ -185,13 +186,14 @@ class OrderServiceTest {
                             List.of(
                                     new Accepted(0, 7, 1, Side.SELL, 100, false, 5),
                                     new Rested(0, 7, 1, Side.SELL, 100, 5),
-                                    new BalanceChanged(7, Asset.BASE, SEED - 5)),
+                                    new BalanceChanged(7, Asset.BASE, SEED - 5, 5)),
                             List.of(
                                     new Accepted(1, 9, 1, Side.BUY, 100, false, 5),
                                     new Matched(0, 7, 1, 1, 9, 1, Side.BUY, 100, 5),
-                                    new BalanceChanged(9, Asset.QUOTE, SEED - 500),
-                                    new BalanceChanged(9, Asset.BASE, SEED + 5),
-                                    new BalanceChanged(7, Asset.QUOTE, SEED + 500))),
+                                    new BalanceChanged(9, Asset.QUOTE, SEED - 500, 0),
+                                    new BalanceChanged(9, Asset.BASE, SEED + 5, 0),
+                                    new BalanceChanged(7, Asset.QUOTE, SEED + 500, 0),
+                                    new BalanceChanged(7, Asset.BASE, SEED - 5, 0))),
                     output.drainEmitted().stream().map(Emitted::facts).toList());
             assertEquals(6, log.size());
             assertEquals(11, service.lastSourceOffset());
@@ -222,10 +224,12 @@ class OrderServiceTest {
                             new Accepted(2, 9, 1, Side.BUY, 101, false, 10),
                             new Matched(0, 7, 1, 2, 9, 1, Side.BUY, 100, 5),
                             new Matched(1, 8, 1, 2, 9, 1, Side.BUY, 101, 5),
-                            new BalanceChanged(9, Asset.QUOTE, SEED - 1005),
-                            new BalanceChanged(9, Asset.BASE, SEED + 10),
-                            new BalanceChanged(7, Asset.QUOTE, SEED + 500),
-                            new BalanceChanged(8, Asset.QUOTE, SEED + 505)),
+                            new BalanceChanged(9, Asset.QUOTE, SEED - 1005, 0),
+                            new BalanceChanged(9, Asset.BASE, SEED + 10, 0),
+                            new BalanceChanged(7, Asset.QUOTE, SEED + 500, 0),
+                            new BalanceChanged(7, Asset.BASE, SEED - 5, 0),
+                            new BalanceChanged(8, Asset.QUOTE, SEED + 505, 0),
+                            new BalanceChanged(8, Asset.BASE, SEED - 5, 0)),
                     output.drainAll());
             assertEquals(12, service2.lastSourceOffset());
             service2.close();
@@ -245,7 +249,7 @@ class OrderServiceTest {
                     List.of(
                             new Accepted(0, 7, 1, Side.SELL, 100, false, 5),
                             new Rested(0, 7, 1, Side.SELL, 100, 5),
-                            new BalanceChanged(7, Asset.BASE, SEED - 5)),
+                            new BalanceChanged(7, Asset.BASE, SEED - 5, 5)),
                     output.drainAll());
             assertEquals(5, log.size());
 
@@ -254,9 +258,10 @@ class OrderServiceTest {
                     List.of(
                             new Accepted(1, 9, 1, Side.BUY, 100, false, 5),
                             new Matched(0, 7, 1, 1, 9, 1, Side.BUY, 100, 5),
-                            new BalanceChanged(9, Asset.QUOTE, SEED - 500),
-                            new BalanceChanged(9, Asset.BASE, SEED + 5),
-                            new BalanceChanged(7, Asset.QUOTE, SEED + 500)),
+                            new BalanceChanged(9, Asset.QUOTE, SEED - 500, 0),
+                            new BalanceChanged(9, Asset.BASE, SEED + 5, 0),
+                            new BalanceChanged(7, Asset.QUOTE, SEED + 500, 0),
+                            new BalanceChanged(7, Asset.BASE, SEED - 5, 0)),
                     output.drainAll());
             service.close();
 

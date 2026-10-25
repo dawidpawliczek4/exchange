@@ -121,7 +121,11 @@ public final class Engine {
 
     private List<Fact> withBalances(List<Fact> facts, TouchedBalances touched) {
         for (var t : touched.list()) {
-            facts.add(new BalanceChanged(t.userId(), t.asset(), ledger.balanceOf(t.userId(), t.asset())));
+            facts.add(new BalanceChanged(
+                    t.userId(),
+                    t.asset(),
+                    ledger.availableBalanceOf(t.userId(), t.asset()),
+                    ledger.reservedBalanceOf(t.userId(), t.asset())));
         }
         return facts;
     }

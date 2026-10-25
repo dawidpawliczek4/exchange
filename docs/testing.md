@@ -26,9 +26,11 @@ by equality. Explicit order ids make the expected list exact.
 
 The ledger tests cover the deposit boundaries and the reservation mechanics in isolation.
 A zero, negative or overflowing deposit is refused and leaves the balance untouched. A
-failed reservation changes nothing, and a self-trade nets back to the start. A release or
-settlement without a wallet throws, and each touched balance is reported once, in
-first-touch order.
+failed reservation changes nothing, and a self-trade nets back to the start. A reservation
+moves funds from available to reserved, and settlement takes the paying legs from reserved
+and touches both legs of both parties. A release or settlement without a wallet throws,
+and so does one that drives an amount below zero. Each touched balance is reported once,
+in first-touch order.
 
 The engine tests hold the exchange's scenarios and drive the pure core directly, with no
 thread and no WAL. Each test applies records with explicit order ids and client order ids.

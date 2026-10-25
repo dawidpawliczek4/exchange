@@ -88,7 +88,7 @@ header, then a body that depends on the type.
 | `OrderFilled`     | 5    | 59B   | `[8B userId][8B clientOrderId][8B orderId][1B side][1B liquidity][8B price][8B qty]` |
 | `OrderCancelled`  | 6    | 49B   | `[8B userId][8B clientOrderId][8B orderId][8B cancelledQty]`                         |
 | `OrderExpired`    | 7    | 49B   | `[8B userId][8B clientOrderId][8B orderId][8B expiredQty]`                           |
-| `BalanceChanged`  | 8    | 34B   | `[8B userId][1B asset][8B balance]`                                                  |
+| `BalanceChanged`  | 8    | 42B   | `[8B userId][1B asset][8B available][8B reserved]`                                   |
 
 A client understands its orders from its own account events alone
 ([ADR-0011](adr/0011-private-stream-is-self-sufficient.md)). Every place ends in exactly
@@ -110,9 +110,10 @@ immediate-or-cancel, and its unfilled remainder yields an expiry
 quantity therefore equals its fills plus its expired quantity. Deposits echo their client
 deposit id and quantity.
 
-A balance change carries the available balance of one asset after a command. A command
-emits one per user and asset it touched, after its other events, in first-touch order.
-Reserved funds are not on the wire; the owner derives them from its open orders.
+A balance change carries the available and the reserved amount of one asset after a
+command ([ADR-0015](adr/0015-reserved-in-wallet.md)). A command emits one per user and
+asset it touched, after its other events, in first-touch order. A balance is touched when
+either amount changes, so a trade changes up to four balances.
 
 ### Ordering and sequence numbers
 
@@ -142,24 +143,27 @@ the ledger or the wire.
 
 ### Ledger
 
-The ledger holds one cash and one token balance per user for the single spot pair. It
-runs inside the single-writer hot path ([ADR-0001](adr/0001-ledger-in-hot-path.md)).
+The ledger holds an available and a reserved amount of cash and of tokens per user for
+the single spot pair. It runs inside the single-writer hot path
+([ADR-0001](adr/0001-ledger-in-hot-path.md)).
 
 A buy reserves cash at its limit price, and a market buy at the price the book quotes. A
-sell reserves tokens. A trade credits only the receiving legs, since the paying legs left
-at reservation. A buying taker gets back the price improvement on its limit. A cancel
+sell reserves tokens. A trade credits the receiving legs and takes the paying legs from
+the reserved amounts. A buying taker gets back the price improvement on its limit. A cancel
 releases the remainder's reservation, and so does an expired market sell. A deposit
 credits.
 
-Reservations are implicit: reserving subtracts from the balance, and the book is the
-registry of what is reserved. The reserved amount is the remaining quantity times the
-limit price over open orders. A missing wallet reads as balance zero. A failed
-reservation changes nothing. A release or settlement without a wallet is a bookkeeping
-bug and fail-stops the engine. Every mutation reports the user and asset it touched, which
-the engine turns into balance changes. The ledger has no clock and emits nothing itself.
+Reserving moves funds from available to reserved, and a release moves them back
+([ADR-0015](adr/0015-reserved-in-wallet.md)). The reserved amount equals the remaining
+quantity times the limit price over open orders; a test checks that equality, the engine
+does not. A missing wallet reads as balance zero. A failed reservation changes nothing. A
+release or settlement without a wallet, or one that drives an amount below zero, is a
+bookkeeping bug and fail-stops the engine. Every mutation reports the user and asset it
+touched, which the engine turns into balance changes. The ledger has no clock and emits
+nothing itself.
 
-Money is conserved per asset: available balances plus open-order reservations equal
-accepted deposits after every command. No balance goes negative.
+Money is conserved per asset: available plus reserved amounts equal accepted deposits
+after every command. No amount goes negative.
 
 ### Engine core and single-writer shell
 

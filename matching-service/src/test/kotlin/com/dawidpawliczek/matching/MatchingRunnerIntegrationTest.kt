@@ -255,7 +255,7 @@ class MatchingRunnerIntegrationTest {
         assertEquals(Asset.QUOTE, accepted.asset())
         assertEquals(1000L, accepted.quantity())
         assertEquals(1L, accepted.seq())
-        assertEquals("42" to BalanceChanged(2, accepted.timestamp(), 42, Asset.QUOTE, 1000), records.last())
+        assertEquals("42" to BalanceChanged(2, accepted.timestamp(), 42, Asset.QUOTE, 1000, 0), records.last())
     }
 
     @Test
@@ -290,9 +290,10 @@ class MatchingRunnerIntegrationTest {
                 "2" to OrderAccepted(7, timestamp, 2, 2, 1, Side.BUY, 100, false, 5),
                 "1" to OrderFilled(8, timestamp, 1, 1, 0, Side.SELL, Liquidity.MAKER, 100, 5),
                 "2" to OrderFilled(9, timestamp, 2, 2, 1, Side.BUY, Liquidity.TAKER, 100, 5),
-                "2" to BalanceChanged(10, timestamp, 2, Asset.QUOTE, 1_000_000 - 500),
-                "2" to BalanceChanged(11, timestamp, 2, Asset.BASE, 5),
-                "1" to BalanceChanged(12, timestamp, 1, Asset.QUOTE, 500),
+                "2" to BalanceChanged(10, timestamp, 2, Asset.QUOTE, 1_000_000 - 500, 0),
+                "2" to BalanceChanged(11, timestamp, 2, Asset.BASE, 5, 0),
+                "1" to BalanceChanged(12, timestamp, 1, Asset.QUOTE, 500, 0),
+                "1" to BalanceChanged(13, timestamp, 1, Asset.BASE, 1_000_000 - 5, 0),
             ),
             events.drop(6),
         )
@@ -333,7 +334,7 @@ class MatchingRunnerIntegrationTest {
         val neverFlushedMarket = mutableListOf<MarketEvent>()
         val neverFlushedAccount = mutableListOf<AccountEvent>()
         val log = FileCommandLog(journal)
-        val translator = FeedTranslator(2, 12)
+        val translator = FeedTranslator(2, 13)
         val crashed =
             OrderService(log, { timestamp, facts ->
                 val translated = translator.translate(timestamp, facts)
@@ -346,7 +347,7 @@ class MatchingRunnerIntegrationTest {
         crashed.close()
         log.close()
         assertEquals(2, neverFlushedMarket.size)
-        assertEquals(9, neverFlushedAccount.size)
+        assertEquals(10, neverFlushedAccount.size)
         assertEquals(listOf(Fill(0, 1, Side.BUY, 100, 5)), readAllTrades())
 
         MatchingRunner(kafka.bootstrapServers, journal).use { runner ->
@@ -372,12 +373,12 @@ class MatchingRunnerIntegrationTest {
         assertEquals(1L, restedAfterRestart.quantity())
 
         val accountEvents = readAllAccountEvents()
-        val placeAndTrade = listOf("2", "1", "2", "2", "2", "1")
+        val placeAndTrade = listOf("2", "1", "2", "2", "2", "1", "1")
         assertEquals(
             listOf("1", "1", "2", "2", "1", "1") + placeAndTrade + listOf("1", "1") + placeAndTrade + listOf("3", "1", "1"),
             accountEvents.map { it.first },
         )
-        assertEquals((1L..23L).toList(), accountEvents.map { it.second.seq() })
-        assertEquals(neverFlushedAccount, accountEvents.drop(12).take(9).map { it.second })
+        assertEquals((1L..25L).toList(), accountEvents.map { it.second.seq() })
+        assertEquals(neverFlushedAccount, accountEvents.drop(13).take(10).map { it.second })
     }
 }

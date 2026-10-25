@@ -22,16 +22,16 @@ class LedgerTest {
         @Test
         void creditCashAndSucceed() {
             assertTrue(ledger.deposit(42, Asset.QUOTE, 1000, touched));
-            assertEquals(1000, ledger.cashOf(42));
-            assertEquals(0, ledger.assetOf(42));
+            assertEquals(1000, ledger.availableCashOf(42));
+            assertEquals(0, ledger.availableAssetOf(42));
         }
 
         @Test
         void creditAssetIndependentlyOfCash() {
             ledger.deposit(42, Asset.QUOTE, 1000, touched);
             assertTrue(ledger.deposit(42, Asset.BASE, 7, touched));
-            assertEquals(1000, ledger.cashOf(42));
-            assertEquals(7, ledger.assetOf(42));
+            assertEquals(1000, ledger.availableCashOf(42));
+            assertEquals(7, ledger.availableAssetOf(42));
         }
 
         @Test
@@ -39,27 +39,27 @@ class LedgerTest {
             ledger.deposit(42, Asset.QUOTE, 1000, touched);
             assertTrue(ledger.deposit(42, Asset.QUOTE, 500, touched));
             ledger.deposit(7, Asset.QUOTE, 300, touched);
-            assertEquals(1500, ledger.cashOf(42));
-            assertEquals(300, ledger.cashOf(7));
+            assertEquals(1500, ledger.availableCashOf(42));
+            assertEquals(300, ledger.availableCashOf(7));
         }
 
         @Test
         void zeroQuantityIsRejected() {
             assertFalse(ledger.deposit(42, Asset.QUOTE, 0, touched));
-            assertEquals(0, ledger.cashOf(42));
+            assertEquals(0, ledger.availableCashOf(42));
         }
 
         @Test
         void negativeQuantityIsRejected() {
             assertFalse(ledger.deposit(42, Asset.QUOTE, -5, touched));
-            assertEquals(0, ledger.cashOf(42));
+            assertEquals(0, ledger.availableCashOf(42));
         }
 
         @Test
         void overflowIsRejectedAndTheBalanceUntouched() {
             ledger.deposit(42, Asset.QUOTE, Long.MAX_VALUE, touched);
             assertFalse(ledger.deposit(42, Asset.QUOTE, 1, touched));
-            assertEquals(Long.MAX_VALUE, ledger.cashOf(42));
+            assertEquals(Long.MAX_VALUE, ledger.availableCashOf(42));
         }
     }
 
@@ -70,16 +70,19 @@ class LedgerTest {
         void takeFromTheBalanceAndReleaseRestoresIt() {
             ledger.deposit(42, Asset.QUOTE, 1000, touched);
             assertTrue(ledger.reserveCash(42, 400, touched));
-            assertEquals(600, ledger.cashOf(42));
+            assertEquals(600, ledger.availableCashOf(42));
+            assertEquals(400, ledger.reservedCashOf(42));
             ledger.releaseCash(42, 400, touched);
-            assertEquals(1000, ledger.cashOf(42));
+            assertEquals(1000, ledger.availableCashOf(42));
+            assertEquals(0, ledger.reservedCashOf(42));
         }
 
         @Test
         void beyondTheBalanceFailWithoutChanges() {
             ledger.deposit(42, Asset.QUOTE, 1000, touched);
             assertFalse(ledger.reserveCash(42, 1001, touched));
-            assertEquals(1000, ledger.cashOf(42));
+            assertEquals(1000, ledger.availableCashOf(42));
+            assertEquals(0, ledger.reservedCashOf(42));
         }
 
         @Test
@@ -94,8 +97,8 @@ class LedgerTest {
             ledger.deposit(42, Asset.BASE, 1000, touched);
             assertFalse(ledger.reserveCash(42, -5, touched));
             assertFalse(ledger.reserveAsset(42, -5, touched));
-            assertEquals(1000, ledger.cashOf(42));
-            assertEquals(1000, ledger.assetOf(42));
+            assertEquals(1000, ledger.availableCashOf(42));
+            assertEquals(1000, ledger.availableAssetOf(42));
         }
 
         @Test
@@ -103,8 +106,20 @@ class LedgerTest {
             ledger.deposit(42, Asset.QUOTE, 1000, touched);
             ledger.deposit(42, Asset.BASE, 10, touched);
             assertTrue(ledger.reserveAsset(42, 4, touched));
-            assertEquals(6, ledger.assetOf(42));
-            assertEquals(1000, ledger.cashOf(42));
+            assertEquals(6, ledger.availableAssetOf(42));
+            assertEquals(4, ledger.reservedAssetOf(42));
+            assertEquals(1000, ledger.availableCashOf(42));
+            assertEquals(0, ledger.reservedCashOf(42));
+        }
+
+        @Test
+        void releaseBeyondTheReservationFailsLoud() {
+            ledger.deposit(42, Asset.QUOTE, 1000, touched);
+            ledger.deposit(42, Asset.BASE, 10, touched);
+            assertTrue(ledger.reserveCash(42, 400, touched));
+            assertTrue(ledger.reserveAsset(42, 4, touched));
+            assertThrows(IllegalStateException.class, () -> ledger.releaseCash(42, 401, touched));
+            assertThrows(IllegalStateException.class, () -> ledger.releaseAsset(42, 5, touched));
         }
     }
 
@@ -112,7 +127,7 @@ class LedgerTest {
     class Settlement {
 
         @Test
-        void creditsTheReceivingLegsOnly() {
+        void creditsTheReceivingLegsAndTakesThePayingLegsFromReserved() {
             ledger.deposit(1, Asset.QUOTE, 1000, touched);
             ledger.deposit(2, Asset.BASE, 10, touched);
             assertTrue(ledger.reserveCash(1, 500, touched));
@@ -120,10 +135,35 @@ class LedgerTest {
 
             ledger.settle(1, 2, 100, 5, touched);
 
-            assertEquals(500, ledger.cashOf(1));
-            assertEquals(5, ledger.assetOf(1));
-            assertEquals(500, ledger.cashOf(2));
-            assertEquals(5, ledger.assetOf(2));
+            assertEquals(500, ledger.availableCashOf(1));
+            assertEquals(0, ledger.reservedCashOf(1));
+            assertEquals(5, ledger.availableAssetOf(1));
+            assertEquals(500, ledger.availableCashOf(2));
+            assertEquals(5, ledger.availableAssetOf(2));
+            assertEquals(0, ledger.reservedAssetOf(2));
+        }
+
+        @Test
+        void ofAPartialFillLeavesTheRemainderReserved() {
+            ledger.deposit(1, Asset.QUOTE, 1000, touched);
+            ledger.deposit(2, Asset.BASE, 10, touched);
+            assertTrue(ledger.reserveCash(1, 500, touched));
+            assertTrue(ledger.reserveAsset(2, 5, touched));
+
+            ledger.settle(1, 2, 100, 2, touched);
+
+            assertEquals(300, ledger.reservedCashOf(1));
+            assertEquals(3, ledger.reservedAssetOf(2));
+        }
+
+        @Test
+        void beyondTheReservationFailsLoud() {
+            ledger.deposit(1, Asset.QUOTE, 1000, touched);
+            ledger.deposit(2, Asset.BASE, 10, touched);
+            assertTrue(ledger.reserveCash(1, 500, touched));
+            assertTrue(ledger.reserveAsset(2, 5, touched));
+
+            assertThrows(IllegalStateException.class, () -> ledger.settle(1, 2, 101, 5, touched));
         }
 
         @Test
@@ -135,8 +175,10 @@ class LedgerTest {
 
             ledger.settle(42, 42, 100, 5, touched);
 
-            assertEquals(1000, ledger.cashOf(42));
-            assertEquals(10, ledger.assetOf(42));
+            assertEquals(1000, ledger.availableCashOf(42));
+            assertEquals(10, ledger.availableAssetOf(42));
+            assertEquals(0, ledger.reservedCashOf(42));
+            assertEquals(0, ledger.reservedAssetOf(42));
         }
     }
 
@@ -186,6 +228,24 @@ class LedgerTest {
                             new Touched(2, Asset.BASE),
                             new Touched(1, Asset.BASE),
                             new Touched(2, Asset.QUOTE)),
+                    touched.list());
+        }
+
+        @Test
+        void settlementTouchesBothLegsOfBothParties() {
+            ledger.deposit(1, Asset.QUOTE, 1000, new TouchedBalances());
+            ledger.deposit(2, Asset.BASE, 10, new TouchedBalances());
+            ledger.reserveCash(1, 500, new TouchedBalances());
+            ledger.reserveAsset(2, 5, new TouchedBalances());
+
+            ledger.settle(1, 2, 100, 5, touched);
+
+            assertEquals(
+                    List.of(
+                            new Touched(1, Asset.BASE),
+                            new Touched(1, Asset.QUOTE),
+                            new Touched(2, Asset.QUOTE),
+                            new Touched(2, Asset.BASE)),
                     touched.list());
         }
 
