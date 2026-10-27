@@ -2,8 +2,8 @@
 
 - [architecture.md](architecture.md) — modules, order path, wire formats (Kafka codecs +
   WAL), the single-writer engine, durability/recovery, observability.
-- [operations.md](operations.md) — running and deploying: local dev, Compose, kind, GKE
-  (Terraform), state resets. The `justfile` is the canonical entry point.
+- [operations.md](operations.md) — running and deploying: local dev, Compose, kind, state
+  resets. The `justfile` is the canonical entry point.
 - [benchmarking.md](benchmarking.md) — what has been measured, the results, how much to
   trust them, methodological findings, measurement backlog.
 - [testing.md](testing.md) — the test layers, per-layer conventions (probe pattern,

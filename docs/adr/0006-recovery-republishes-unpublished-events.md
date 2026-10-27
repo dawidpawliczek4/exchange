@@ -49,7 +49,7 @@ The decision rests on an invariant that is now load-bearing and must be preserve
 > exactly what was lost.
 
 It holds because `KafkaMarketFeedSink` uses a constant key, both topics are declared
-with `partitions: 1` (`devops/k8s/base/topics.yaml`; Compose creates them the same way),
+with `partitions: 1` (`devops/k8s/topics.yaml`; Compose creates them the same way),
 the producer is idempotent (per-partition ordering, no gaps under retry), and the engine
 publishes in `seq` order from a single thread. Duplicates cannot arise: the gateway and
 every other consumer only read the topics, nothing else writes them.

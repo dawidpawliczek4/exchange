@@ -109,13 +109,13 @@ edits it and starts from an empty volume.
 
 ## Kubernetes
 
-The manifests are a kustomize base with a local and a GCP overlay. The base holds three
-namespaces and a Strimzi-managed Kafka with its topics. It also holds the database,
-the matching service with its journal volume, the gateway, Prometheus and Grafana.
+The manifests are plain YAML applied by the justfile recipes. They hold three namespaces
+and a Strimzi-managed Kafka with its topics. They also hold the database, the matching
+service with its journal volume, the gateway, Prometheus and Grafana.
 
-The Strimzi operator is outside kustomize. `just strimzi` installs it, at the version
-pinned at the top of the justfile. The Grafana dashboard config map is generated from the
-same dashboard files Compose uses. The monitoring and GKE deploy recipes generate it.
+`just strimzi` installs the Strimzi operator, at the version pinned at the top of the
+justfile. The monitoring recipe generates the Grafana dashboard config map from the same
+dashboard files Compose uses.
 
 ### Local cluster with kind
 
@@ -129,37 +129,6 @@ just down
 The first command builds everything from an empty kind cluster to monitoring. With the
 port forwarded, drive the gateway as under Compose. `just down` deletes the cluster.
 
-### GCP
-
-Terraform provisions the APIs, the Artifact Registry repository, a VPC with secondary
-ranges for pods and services, and a three-node GKE Standard cluster. Region and zone
-default to `europe-central2`.
-
-```bash
-cd infra/gcp
-terraform init
-terraform apply -var project_id=<your-project>
-$(terraform output -raw get_credentials_command)
-gcloud auth configure-docker $(terraform output -raw registry_url | cut -d/ -f1)
-```
-
-The fourth line points kubectl at the cluster; the fifth lets Docker push to the registry.
-
-```bash
-just gcp-push
-just gcp-up
-```
-
-The first builds both images for amd64 and pushes them. The second installs Strimzi,
-applies the GCP overlay and waits for the rollouts. It refuses to run against a non-GKE
-kubectl context. The GCP overlay exposes the gateway through a load balancer on port 80.
-
-The image registry and tag are written twice, in the justfile and in the GCP overlay. A
-version bump changes both.
-
-**A running cluster, its load balancer and the registry cost money: run `terraform
-destroy` when done.**
-
 ## Resetting state
 
 | What                     | How                                   |
@@ -167,4 +136,3 @@ destroy` when done.**
 | everything under Compose | `just compose-reset`                  |
 | the WAL in local dev     | delete `journal.bin`                  |
 | the kind cluster         | `just down`                           |
-| GCP                      | `terraform destroy` in the GCP module |

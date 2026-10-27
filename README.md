@@ -93,7 +93,7 @@ docker compose -f devops/docker-compose.yml up -d kafka postgres
 ## Kubernetes
 
 The same stack also runs on Kubernetes: Strimzi-managed Kafka, the two services, Postgres, and the
-monitoring pair. Manifests live in `devops/k8s/` as a kustomize base with `local` and `gcp` overlays.
+monitoring pair. Manifests live in `devops/k8s/` as plain YAML applied by the justfile.
 
 ### Local (kind)
 
@@ -110,60 +110,6 @@ block from [Running it](#running-it):
 
 ```bash
 kubectl port-forward svc/gateway -n exchange 8080:80
-```
-
-### GCP (GKE)
-
-You need `gcloud`, `terraform`, `kubectl`, `docker`, `just`, and a GCP project with billing
-enabled.
-
-Provisioning is Terraform (`infra/gcp/`): it enables the APIs and creates the Artifact Registry
-repo, a custom VPC, and a GKE Standard cluster with three `e2-medium` nodes (pod requests total
-~2 CPU / ~4Gi — with fewer nodes, some pods stay `Pending`):
-
-```bash
-cd infra/gcp
-terraform init
-terraform apply -var project_id=your-project      # region/zone default to europe-central2(-a)
-$(terraform output -raw get_credentials_command)   # point kubectl at the cluster
-gcloud auth configure-docker europe-central2-docker.pkg.dev
-```
-
-kubectl talks to GKE through a plugin; install it once if you don't have it:
-
-```bash
-gcloud components install gke-gcloud-auth-plugin
-```
-
-Then point the repo at *your* registry — the values are hardcoded in two places and must match:
-
-- `justfile` (top): `gcp_registry` → `$REGION-docker.pkg.dev/$PROJECT_ID/exchange`, and `gcp_tag`
-- `devops/k8s/overlays/gcp/kustomization.yaml`: both `newName` entries (gateway, matching) and their
-  `newTag`
-
-Bumping a version means changing the tag in both files. Deploy:
-
-```bash
-just gcp-push   # build both images for linux/amd64 and push them
-just gcp-up     # Strimzi + `kubectl apply -k devops/k8s/overlays/gcp`, waits for Kafka and rollouts
-```
-
-`gcp-up` refuses to run unless the current kubectl context is a GKE one, and finishes by printing
-the gateway service — grab its `EXTERNAL-IP` (the overlay patches the gateway to a LoadBalancer) and
-drive it on port 80:
-
-```bash
-IP=$(kubectl get svc gateway -n exchange -o jsonpath='{.status.loadBalancer.ingress[0].ip}')
-curl -X POST http://$IP/auth/credentials/register ...   # same flow as in Running it
-websocat ws://$IP/marketdata
-```
-
-Prometheus and Grafana stay ClusterIP — `kubectl port-forward` them if you want the dashboard.
-
-A running cluster, its load balancer, and the registry all cost real money. Tear down with:
-
-```bash
-cd infra/gcp && terraform destroy -var project_id=your-project
 ```
 
 ### Observability

@@ -66,17 +66,17 @@ is the advisor's call. Advisor: dr Wiktor Zychla.
 
 ### E. Cloud and operations on AWS
 
-Details are decided when this work starts. GKE stays in the repo until the AWS path works.
+Details are decided when this work starts.
 
 - [ ] Terraform: VPC, EKS, node group, IAM with IRSA, ECR; `just aws-up` and `just aws-down` create and destroy the environment, which lives only during a session
 - [ ] On the cluster: Strimzi Kafka, matching service, gateway, TimescaleDB, crowd, Prometheus and Grafana
 - [ ] Ingress with TLS; JWT and database secrets through Secrets and IRSA
-- [ ] GitOps: ArgoCD syncs a kustomize base with an `aws` overlay
+- [ ] GitOps: ArgoCD syncs the manifests for AWS
 - [ ] Autoscaling: HPA on the gateway, PodDisruptionBudgets for the matching service and Kafka, requests and limits from measurements
 - [ ] Dashboards for engine, gateway, Kafka lag and JVM; alerts on consumer lag, missing engine heartbeat, p99 over threshold and pod restarts
 - [ ] Runbook: start and stop, recovery from a checkpoint, journal rotation, one procedure per alert
 - [ ] Load test: the crowd through Kafka plus k6 against the gateway; throughput, p99, HPA behaviour, repeatable results from the cloud
-- [ ] kind with the same overlay as the local demo stage
+- [ ] kind with the same manifests as the local demo stage
 
 ### F. Measurements
 
@@ -111,10 +111,10 @@ and margin, LLM agents, manipulation detection, treasury, multi-region.
 
 1. Extras go without discussion.
 2. k6 gives way to the crowd as the only load generator.
-3. ArgoCD gives way to `kubectl apply -k`; HPA and PDB give way to static replicas.
+3. ArgoCD gives way to `kubectl apply`; HPA and PDB give way to static replicas.
 4. The market maker gives way to the zero-intelligence crowd alone.
 5. Alerts shrink to consumer lag, heartbeat and p99.
-6. AWS falls back to the working GKE setup, as a last resort.
+6. AWS falls back to the demo on kind, as a last resort.
 
 Never cut: the closed user loop, checkpointing with its measurement, DST minimal, user
 documentation.

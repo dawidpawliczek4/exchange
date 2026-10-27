@@ -15,7 +15,7 @@ prose, no filler words, edit the paragraph rather than append to it.
 | Page                   | Read it for                                                |
 |------------------------|------------------------------------------------------------|
 | `docs/architecture.md` | modules, order path, wire formats, single writer, recovery |
-| `docs/operations.md`   | running locally, Compose, kind, GKE, build system, resets  |
+| `docs/operations.md`   | running locally, Compose, kind, build system, resets       |
 | `docs/testing.md`      | test layers and conventions; match them when writing tests |
 | `docs/benchmarking.md` | results, methodology, what not to overwrite                |
 | `docs/adr/`            | why the load-bearing decisions were made                   |
