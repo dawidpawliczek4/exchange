@@ -43,18 +43,19 @@ before committing.
 
 ## Configuration
 
-| Variable                         | Service                 | Default                                     |
-|----------------------------------|-------------------------|---------------------------------------------|
-| `KAFKA_BOOTSTRAP_SERVERS`        | matching service, crowd | `localhost:9092`                            |
-| `SPRING_KAFKA_BOOTSTRAP_SERVERS` | gateway                 | `localhost:9092`                            |
-| `SPRING_DATASOURCE_URL`          | gateway                 | `jdbc:postgresql://localhost:5432/exchange` |
-| `SPRING_DATASOURCE_USERNAME`     | gateway                 | `exchange`                                  |
-| `SPRING_DATASOURCE_PASSWORD`     | gateway                 | `exchange`                                  |
-| `BOT_COUNT`                      | crowd                   | 100                                         |
-| `MID_PRICE`                      | crowd                   | 10000                                       |
-| `PRICE_BAND`                     | crowd                   | 100                                         |
-| `SEED`                           | crowd                   | 42                                          |
-| `VITE_WS_URL`                    | frontend                | `ws://localhost:8080`                       |
+| Variable                                | Service                 | Default                                     |
+|-----------------------------------------|-------------------------|---------------------------------------------|
+| `KAFKA_BOOTSTRAP_SERVERS`               | matching service, crowd | `localhost:9092`                            |
+| `SPRING_KAFKA_BOOTSTRAP_SERVERS`        | gateway                 | `localhost:9092`                            |
+| `SPRING_DATASOURCE_URL`                 | gateway                 | `jdbc:postgresql://localhost:5432/exchange` |
+| `SPRING_DATASOURCE_USERNAME`            | gateway                 | `exchange`                                  |
+| `SPRING_DATASOURCE_PASSWORD`            | gateway                 | `exchange`                                  |
+| `EXCHANGE_PROJECTION_RETRY_INTERVAL_MS` | gateway                 | 1000                                        |
+| `BOT_COUNT`                             | crowd                   | 100                                         |
+| `MID_PRICE`                             | crowd                   | 10000                                       |
+| `PRICE_BAND`                            | crowd                   | 100                                         |
+| `SEED`                                  | crowd                   | 42                                          |
+| `VITE_WS_URL`                           | frontend                | `ws://localhost:8080`                       |
 
 ## Build system
 
@@ -131,8 +132,12 @@ port forwarded, drive the gateway as under Compose. `just down` deletes the clus
 
 ## Resetting state
 
-| What                     | How                                   |
-|--------------------------|---------------------------------------|
-| everything under Compose | `just compose-reset`                  |
-| the WAL in local dev     | delete `journal.bin`                  |
-| the kind cluster         | `just down`                           |
+| What                     | How                                             |
+|--------------------------|-------------------------------------------------|
+| everything under Compose | `just compose-reset`                            |
+| the WAL in local dev     | delete `journal.bin`, then `just compose-reset` |
+| the kind cluster         | `just down`                                     |
+
+Sequence numbers restart with an empty journal, while the topics and the account
+projection still hold the old ones. Reset the journal, the topics and the database
+together.

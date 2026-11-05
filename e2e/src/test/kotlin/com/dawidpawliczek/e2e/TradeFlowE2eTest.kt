@@ -146,6 +146,22 @@ class TradeFlowE2eTest {
             assertEquals(500L, candle.quoteVolume)
             assertEquals(1L, candle.tradeCount)
 
+            val orders =
+                awaitAccount(tokens.accessToken, "/account/orders") { orders ->
+                    orders.size() == 2 && orders.all { it.get("status").asString() == "FILLED" }
+                }
+            assertEquals(listOf(1L, 0L), orders.toList().map { it.get("orderId").asLong() })
+            assertEquals(
+                listOf("TAKER", "MAKER"),
+                orders.toList().map {
+                    it
+                        .get("fills")
+                        .single()
+                        .get("liquidity")
+                        .asString()
+                },
+            )
+
             session.close()
         }
     }
@@ -180,6 +196,23 @@ class TradeFlowE2eTest {
             postOrder(tokens.accessToken, "BUY", 100, 5)
             assertEquals(1L, nextFrame(messages, "orderAdded").get("orderId").asLong())
             assertTrue(framesWithin(messages, 2).none { it.get("type").asString() == "trade" }, "cancelled order must not trade")
+
+            val orders =
+                awaitAccount(tokens.accessToken, "/account/orders") { orders ->
+                    orders.toList().map { it.get("status").asString() } == listOf("OPEN", "CANCELLED")
+                }
+            assertEquals(listOf(1L, 0L), orders.toList().map { it.get("orderId").asLong() })
+            val open = awaitAccount(tokens.accessToken, "/account/orders?open=true") { it.size() == 1 }
+            assertEquals(1L, open.single().get("orderId").asLong())
+
+            val balances =
+                awaitAccount(tokens.accessToken, "/account/balances") {
+                    val quote = it.get("balances").get("QUOTE")
+                    val base = it.get("balances").get("BASE")
+                    quote.get("reserved").asLong() == 500L && base.get("reserved").asLong() == 0L
+                }.get("balances")
+            assertEquals(999_500L, balances.get("QUOTE").get("available").asLong())
+            assertEquals(1_000_000L, balances.get("BASE").get("available").asLong())
 
             session.close()
         }
@@ -258,6 +291,31 @@ class TradeFlowE2eTest {
             val candle = candles.singleOrNull()
             if (candle != null && accept(candle)) return candle
             assertTrue(System.nanoTime() < deadline, "no candle on /marketdata/candles within 30s")
+            Thread.sleep(200)
+        }
+    }
+
+    private fun awaitAccount(
+        token: String,
+        uri: String,
+        accept: (JsonNode) -> Boolean,
+    ): JsonNode {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
+        while (true) {
+            val body =
+                client
+                    .get()
+                    .uri(uri)
+                    .header("Authorization", "Bearer $token")
+                    .exchange()
+                    .expectStatus()
+                    .isOk()
+                    .expectBody(String::class.java)
+                    .returnResult()
+                    .responseBody!!
+            val json = mapper.readTree(body)
+            if (accept(json)) return json
+            assertTrue(System.nanoTime() < deadline, "$uri did not reach the expected state within 30s: $body")
             Thread.sleep(200)
         }
     }

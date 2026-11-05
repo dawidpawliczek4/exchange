@@ -49,15 +49,15 @@ behind thesis numbers; never delete or overwrite it.
 ## Module map
 
 Orders flow gateway or crowd → `commands` → matching-service → `events.market` and
-`events.account` → gateway → WebSocket and trades table → frontend. The engine never
-touches Kafka or Spring.
+`events.account` → gateway → WebSocket, trades and account tables → frontend. The engine
+never touches Kafka or Spring.
 
 | Module              | What it is                                                                  |
 |---------------------|-----------------------------------------------------------------------------|
 | `:contracts`        | The wire: commands, market and account events, their fixed-width codecs     |
 | `:engine`           | Order book, ledger and the pure `Engine` core inside a single-writer shell  |
 | `:matching-service` | Hosts the engine off Kafka: WAL, fact-to-event translation, metrics         |
-| `:app`              | Gateway: JWT auth, order REST, market-data WebSocket, trades and candles    |
+| `:app`              | Gateway: JWT auth, order REST, market-data WebSocket, candles, account view |
 | `:agent-crowd`      | Zero-intelligence bots placing random limit orders through Kafka            |
 | `:frontend`         | Vue trading UI: a candles chart fed by the WebSocket                        |
 | `:benchmark`        | JMH throughput and HdrHistogram latency harnesses                           |

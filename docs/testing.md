@@ -119,6 +119,7 @@ foreign-key order.
 | `SessionControllerTest`     | refresh and logout, including refresh-token reuse after logout               |
 | `ProblemDetailShapeTest`    | the problem-detail shape for each error status and the JWT filter            |
 | `CandleHistoryTest`         | the trades tape and the candle endpoint                                      |
+| `AccountProjectionTest`     | the account projection and the account endpoints                             |
 
 Auth tests drive the real filter chain, through a protected endpoint that exists in the
 test sources only. Tokens for any user id are minted directly. The candle test records
@@ -126,6 +127,11 @@ hand-built trades at chosen timestamps, without Kafka. It forces an aggregate re
 the assertion does not depend on the refresh policy's timing. It pins the candle
 arithmetic, bucket alignment, the range filter, idempotence under redelivery and the 400
 for an inverted range.
+
+The account test projects hand-built account events, without Kafka, and reads the result
+through the endpoints. It pins each order status, idempotence under a redelivered batch,
+both client id filters and the JSON key sets. It also pins that one user cannot read
+another's account.
 
 Kotlin test names are backtick sentences describing behaviour; Java tests use camelCase.
 
@@ -138,9 +144,17 @@ of the orders.
 
 The flow registers over HTTP, seeds funds and opens the market-data WebSocket. It then
 posts crossing orders and asserts the added-order and trade frames with their exact key
-sets. That pins the public JSON and checks that no user id leaks. Last, it polls the candle
+sets. That pins the public JSON and checks that no user id leaks. It polls the candle
 endpoint until the trade's bucket appears. This is the one place real-time aggregation runs
-end to end.
+end to end. Last, it polls the account endpoints until both orders are filled, each with
+its own fill.
+
+The cancel flow asserts the cancelled order, the open order and the reserved balance on
+the account endpoints. A third test makes the tape fail one poll twelve times and asserts
+the trade still reaches the candles, which pins the unlimited retry.
+
+Every test starts the engine on an empty journal against the same topics, so sequence
+numbers restart. Deleting the users before each test clears the projection with them.
 
 The test waits for listener assignment before the first order, and reads frames with a
 bounded poll. A cancelled order must not trade, which a short bounded poll asserts by
@@ -185,6 +199,7 @@ store's signed-in state goes stale.
 | a WAL or sink implementation                                | an adapter test beside it, real I/O                |
 | the Kafka loop: offsets, commits, redelivery                | `MatchingRunnerIntegrationTest`                    |
 | the HTTP contract, auth, validation                         | a gateway slice test with the mocked publisher     |
+| a projection in the gateway                                 | a gateway slice test with hand-built events        |
 | a user-visible flow across gateway, engine and Kafka        | `:e2e`, only when the lower layers cannot cover it |
 | frontend logic                                              | vitest beside a plain TypeScript module            |
 

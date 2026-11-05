@@ -54,3 +54,64 @@ SELECT add_continuous_aggregate_policy('candles_5s',
                                        start_offset => NULL,
                                        end_offset => INTERVAL '10 seconds',
                                        schedule_interval => INTERVAL '15 seconds');
+
+CREATE TABLE account_balances
+(
+    user_id   BIGINT      NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    asset     TEXT        NOT NULL CHECK (asset IN ('QUOTE', 'BASE')),
+    available BIGINT      NOT NULL,
+    reserved  BIGINT      NOT NULL,
+    seq       BIGINT      NOT NULL,
+    ts        TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (user_id, asset)
+);
+
+CREATE TABLE account_orders
+(
+    user_id         BIGINT      NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    seq             BIGINT      NOT NULL,
+    client_order_id BIGINT      NOT NULL,
+    order_id        BIGINT,
+    side            TEXT CHECK (side IN ('BUY', 'SELL')),
+    market          BOOLEAN,
+    price           BIGINT,
+    quantity        BIGINT,
+    filled_quantity BIGINT      NOT NULL DEFAULT 0,
+    status          TEXT        NOT NULL CHECK (status IN ('OPEN', 'PARTIALLY_FILLED', 'FILLED', 'CANCELLED', 'EXPIRED', 'REJECTED')),
+    reason          TEXT,
+    ts              TIMESTAMPTZ NOT NULL,
+    updated_seq     BIGINT      NOT NULL,
+    updated_ts      TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (user_id, seq)
+);
+
+CREATE INDEX account_orders_order_id ON account_orders (user_id, order_id);
+CREATE INDEX account_orders_client_order_id ON account_orders (user_id, client_order_id);
+
+CREATE TABLE account_fills
+(
+    user_id   BIGINT      NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    seq       BIGINT      NOT NULL,
+    order_id  BIGINT      NOT NULL,
+    liquidity TEXT        NOT NULL CHECK (liquidity IN ('MAKER', 'TAKER')),
+    price     BIGINT      NOT NULL,
+    quantity  BIGINT      NOT NULL,
+    ts        TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (user_id, seq)
+);
+
+CREATE INDEX account_fills_order_id ON account_fills (user_id, order_id);
+
+CREATE TABLE account_deposits
+(
+    user_id           BIGINT      NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    seq               BIGINT      NOT NULL,
+    client_deposit_id BIGINT      NOT NULL,
+    asset             TEXT        NOT NULL CHECK (asset IN ('QUOTE', 'BASE')),
+    quantity          BIGINT      NOT NULL,
+    status            TEXT        NOT NULL CHECK (status IN ('ACCEPTED', 'REJECTED')),
+    ts                TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (user_id, seq)
+);
+
+CREATE INDEX account_deposits_client_deposit_id ON account_deposits (user_id, client_deposit_id);

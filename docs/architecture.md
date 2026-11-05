@@ -12,7 +12,7 @@ gateway, bot crowd
   → matching service: WAL → engine → feed translator
   → events.market  → gateway → market-data WebSocket ┐
                              → trades tape → candles ┴→ frontend
-  → events.account → no consumer yet
+  → events.account → gateway → account projection → account endpoints
 ```
 
 The engine never touches Kafka or Spring. It is framework-free Java behind two ports, and
@@ -273,17 +273,21 @@ Every failure is an RFC 9457 problem detail, and validation failures add a list 
 errors. A 401 from security goes through the same handler. An unhandled exception becomes
 a 500 without detail; its message is logged, never returned.
 
-### Market data
+### Feed consumers
 
-Two consumers read the market feed.
-
-| Consumer         | Group            | Offset reset | Sink                                       |
-|------------------|------------------|--------------|--------------------------------------------|
-| WebSocket fanout | one per instance | `latest`     | the market-data WebSocket, one frame/event |
-| trades tape      | one stable group | `earliest`   | the trades hypertable, one insert per poll |
+| Consumer           | Feed    | Group            | Offset reset | Sink                                           |
+|--------------------|---------|------------------|--------------|------------------------------------------------|
+| WebSocket fanout   | market  | one per instance | `latest`     | the market-data WebSocket, one frame per event |
+| trades tape        | market  | one stable group | `earliest`   | the trades hypertable, one insert per poll     |
+| account projection | account | one stable group | `earliest`   | the account tables, one transaction per poll   |
 
 The fanout is stateless, so a fresh instance wants only what happens from now on. The
-tape must hold every trade exactly once across restarts, so its group is stable.
+tape and the account projection must hold every event exactly once across restarts, so
+their groups are stable. Both retry a failed poll until it succeeds. A database outage
+delays them and loses nothing, and consumer lag shows the stall. The fanout gives up on a
+poll that keeps failing.
+
+### Market data
 
 The gateway maps each event to a JSON frame of its own with a type discriminator. The e2e
 test pins each frame's key set on the real WebSocket.
@@ -312,6 +316,56 @@ number. A query unions the raw tail above the materialization watermark, so it s
 bucket being written. A refresh policy materializes the rest, including old trades
 replayed after downtime. An empty bucket has no row. The candle endpoint takes a range in
 epoch milliseconds and returns bucket starts in milliseconds.
+
+### Account projection
+
+The projection holds each user's balances, orders with their fills, and deposits. It
+reads the account stream alone
+([ADR-0011](adr/0011-private-stream-is-self-sufficient.md)). A balance is the pair the
+ledger published, never recomputed from trades
+([ADR-0015](adr/0015-reserved-in-wallet.md)).
+
+| Event                        | Effect                                                |
+|------------------------------|-------------------------------------------------------|
+| balance change               | replaces the asset's available and reserved amounts   |
+| deposit accepted or rejected | adds a deposit with that outcome                      |
+| order accepted               | adds an open order as placed                          |
+| order rejected               | adds a rejected order with its reason and no order id |
+| order filled                 | adds a fill and raises the order's filled quantity    |
+| order cancelled or expired   | closes the order and keeps its fills                  |
+| cancel rejected              | nothing                                               |
+
+An order is open, partially filled, filled, cancelled, expired or rejected. A partially
+filled order is still in the book.
+
+The projection covers every user on the stream, the crowd's bots included. A user the
+gateway never registered gets a user row from its first event, without credentials.
+
+Every write is idempotent, as
+[ADR-0006](adr/0006-recovery-republishes-unpublished-events.md) requires. A deposit, a
+fill and a new order are keyed by user and sequence number, so a redelivered one changes
+nothing. A balance and an order remember the sequence number of the last event applied
+and ignore an older one. One poll is one transaction, committed before the offset.
+
+The database is the projection's durable copy. A topic trimmed by retention cannot
+rebuild it. Sequence numbers restart with an empty journal, and the projection then
+ignores new events as old, so the journal and the database are
+[reset together](operations.md#resetting-state).
+
+| Endpoint                        | Returns                                             | Filters                    |
+|---------------------------------|-----------------------------------------------------|----------------------------|
+| `GET /account/balances`         | both assets, zero when the ledger never touched one |                            |
+| `GET /account/orders`           | orders with their fills, newest first               | open only, client order id |
+| `GET /account/orders/{orderId}` | one order by its engine order id, or 404            |                            |
+| `GET /account/deposits`         | deposits, newest first                              | client deposit id          |
+
+The user id comes from the token. A client id is a filter and returns a list. A client
+order id is unique only among open orders, so one id can match an open order and a later
+rejected duplicate ([ADR-0008](adr/0008-order-acknowledgements-and-client-order-id.md)).
+A client deposit id is not unique at all
+([ADR-0014](adr/0014-deposits-carry-a-client-deposit-id-for-correlation-only.md)). The
+balances carry the highest sequence number applied, so a polling client can drop a stale
+answer. Timestamps are epoch milliseconds. A list holds the newest 200 entries.
 
 ## Frontend
 
