@@ -30,6 +30,10 @@ management:
             exposure:
                 include: health,info
 
+exchange:
+    projection:
+        retry-interval-ms: 1000
+
 jwt:
     issuer: exchange
     secret: ${JWT_SECRET:veryhardtoguessveryhardtoguessveryhardtoguessveryhardtoguess}

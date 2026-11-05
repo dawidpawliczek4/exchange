@@ -1,5 +1,6 @@
 package com.dawidpawliczek.app.marketData.adapter.inbound.kafka
 
+import com.dawidpawliczek.app.config.KafkaListenerConfig
 import com.dawidpawliczek.app.marketData.application.port.inbound.RecordTrades
 import com.dawidpawliczek.contracts.Topics
 import com.dawidpawliczek.contracts.event.MarketEventCodec
@@ -13,6 +14,7 @@ class KafkaTradeTapeSubscriber(
     @KafkaListener(
         topics = [Topics.EVENTS_MARKET],
         groupId = "gateway-trades",
+        containerFactory = KafkaListenerConfig.PROJECTION_LISTENER_CONTAINER_FACTORY,
         batch = "true",
         properties = ["auto.offset.reset=earliest"],
     )

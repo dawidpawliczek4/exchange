@@ -5,7 +5,10 @@ import com.dawidpawliczek.app.auth.AuthTokens
 import com.dawidpawliczek.app.auth.user.UserRepository
 import com.dawidpawliczek.app.command.adapter.inbound.dto.PlaceOrderResponse
 import com.dawidpawliczek.app.marketData.application.model.Candle
+import com.dawidpawliczek.app.marketData.application.port.inbound.RecordTrades
 import com.dawidpawliczek.contracts.Asset
+import com.dawidpawliczek.contracts.event.MarketEvent
+import com.dawidpawliczek.contracts.event.TradeEvent
 import com.dawidpawliczek.matching.MatchingRunner
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
@@ -13,6 +16,8 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import org.mockito.ArgumentMatchers.anyList
+import org.mockito.Mockito.doAnswer
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureRestTestClient
 import org.springframework.boot.test.context.SpringBootTest
@@ -24,6 +29,7 @@ import org.springframework.kafka.config.KafkaListenerEndpointRegistry
 import org.springframework.kafka.test.utils.ContainerTestUtils
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean
 import org.springframework.test.web.servlet.client.RestTestClient
 import org.springframework.web.socket.TextMessage
 import org.springframework.web.socket.WebSocketSession
@@ -40,6 +46,7 @@ import java.nio.file.Path
 import java.util.concurrent.BlockingQueue
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 @SpringBootTest(
     classes = [ExchangeApplication::class],
@@ -62,6 +69,7 @@ class TradeFlowE2eTest {
         @JvmStatic
         fun kafkaProperties(registry: DynamicPropertyRegistry) {
             registry.add("spring.kafka.bootstrap-servers") { kafka.bootstrapServers }
+            registry.add("exchange.projection.retry-interval-ms") { 50 }
         }
     }
 
@@ -76,6 +84,9 @@ class TradeFlowE2eTest {
 
     @Autowired
     lateinit var userRepository: UserRepository
+
+    @MockitoSpyBean
+    lateinit var recordTrades: RecordTrades
 
     @LocalServerPort
     var port: Int = 0
@@ -174,6 +185,44 @@ class TradeFlowE2eTest {
         }
     }
 
+    @Test
+    fun retriesAFailedTapeBatchUntilItIsStored() {
+        val failures = AtomicInteger(12)
+        doAnswer { invocation ->
+            val events = invocation.getArgument<List<MarketEvent>>(0)
+            if (events.any { it is TradeEvent } && failures.getAndDecrement() > 0) {
+                throw IllegalStateException("database unavailable")
+            }
+            invocation.callRealMethod()
+        }.`when`(recordTrades).record(anyList())
+
+        MatchingRunner(kafka.bootstrapServers, dir.resolve("journal.bin")).use { runner ->
+            runner.start()
+
+            val tokens = register()
+            seedFunds(tokens.accessToken)
+            val messages = LinkedBlockingQueue<String>()
+            val session =
+                StandardWebSocketClient()
+                    .execute(collector(messages), "ws://localhost:$port/marketdata")
+                    .get(10, TimeUnit.SECONDS)
+
+            for (container in listenerRegistry.listenerContainers) {
+                ContainerTestUtils.waitForAssignment(container, 1)
+            }
+
+            postOrder(tokens.accessToken, "SELL", 250, 5)
+            postOrder(tokens.accessToken, "BUY", 250, 5)
+
+            val timestamp = nextFrame(messages, "trade").get("timestamp").asLong()
+            val candle = awaitCandle(timestamp) { it.high == 250L }
+            assertEquals(250L, candle.high)
+            assertTrue(failures.get() <= 0, "the tape batch failed fewer than 12 times")
+
+            session.close()
+        }
+    }
+
     private fun keys(frame: JsonNode): Set<String> = frame.properties().map { it.key }.toSet()
 
     private fun register(): AuthTokens =
@@ -189,7 +238,10 @@ class TradeFlowE2eTest {
             .returnResult()
             .responseBody!!
 
-    private fun awaitCandle(tradeTimestamp: Long): Candle {
+    private fun awaitCandle(
+        tradeTimestamp: Long,
+        accept: (Candle) -> Boolean = { true },
+    ): Candle {
         val bucketStart = tradeTimestamp / 5_000 * 5_000
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
         while (true) {
@@ -203,7 +255,8 @@ class TradeFlowE2eTest {
                     .expectBody(object : ParameterizedTypeReference<List<Candle>>() {})
                     .returnResult()
                     .responseBody!!
-            if (candles.isNotEmpty()) return candles.single()
+            val candle = candles.singleOrNull()
+            if (candle != null && accept(candle)) return candle
             assertTrue(System.nanoTime() < deadline, "no candle on /marketdata/candles within 30s")
             Thread.sleep(200)
         }

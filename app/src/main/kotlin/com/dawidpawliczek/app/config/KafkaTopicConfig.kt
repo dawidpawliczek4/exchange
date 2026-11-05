@@ -22,4 +22,12 @@ class KafkaTopicConfig {
             .partitions(1)
             .replicas(1)
             .build()
+
+    @Bean
+    fun accountEventsTopic() =
+        TopicBuilder
+            .name(Topics.EVENTS_ACCOUNT)
+            .partitions(1)
+            .replicas(1)
+            .build()
 }
