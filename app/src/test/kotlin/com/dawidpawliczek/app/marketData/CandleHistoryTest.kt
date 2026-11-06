@@ -1,8 +1,8 @@
 package com.dawidpawliczek.app.marketData
 
 import com.dawidpawliczek.app.TestcontainersConfiguration
-import com.dawidpawliczek.app.marketData.application.model.Candle
-import com.dawidpawliczek.app.marketData.application.port.inbound.RecordTrades
+import com.dawidpawliczek.app.marketData.service.TradeTapeService
+import com.dawidpawliczek.app.marketData.structures.Candle
 import com.dawidpawliczek.contracts.Side
 import com.dawidpawliczek.contracts.event.TradeEvent
 import org.junit.jupiter.api.BeforeEach
@@ -27,7 +27,7 @@ class CandleHistoryTest {
     lateinit var client: RestTestClient
 
     @Autowired
-    lateinit var recordTrades: RecordTrades
+    lateinit var tradeTape: TradeTapeService
 
     @Autowired
     lateinit var jdbc: JdbcTemplate
@@ -95,7 +95,7 @@ class CandleHistoryTest {
     }
 
     private fun record(events: List<TradeEvent>) {
-        recordTrades.record(events)
+        tradeTape.record(events)
         jdbc.execute("CALL refresh_continuous_aggregate('candles_5s', NULL, NULL)")
     }
 

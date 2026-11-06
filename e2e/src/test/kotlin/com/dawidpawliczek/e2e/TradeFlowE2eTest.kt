@@ -3,9 +3,9 @@ package com.dawidpawliczek.e2e
 import com.dawidpawliczek.app.ExchangeApplication
 import com.dawidpawliczek.app.auth.AuthTokens
 import com.dawidpawliczek.app.auth.user.UserRepository
-import com.dawidpawliczek.app.command.adapter.inbound.dto.PlaceOrderResponse
-import com.dawidpawliczek.app.marketData.application.model.Candle
-import com.dawidpawliczek.app.marketData.application.port.inbound.RecordTrades
+import com.dawidpawliczek.app.command.structures.PlaceOrderResponse
+import com.dawidpawliczek.app.marketData.service.TradeTapeService
+import com.dawidpawliczek.app.marketData.structures.Candle
 import com.dawidpawliczek.contracts.Asset
 import com.dawidpawliczek.contracts.event.MarketEvent
 import com.dawidpawliczek.contracts.event.TradeEvent
@@ -86,7 +86,7 @@ class TradeFlowE2eTest {
     lateinit var userRepository: UserRepository
 
     @MockitoSpyBean
-    lateinit var recordTrades: RecordTrades
+    lateinit var tradeTape: TradeTapeService
 
     @LocalServerPort
     var port: Int = 0
@@ -227,7 +227,7 @@ class TradeFlowE2eTest {
                 throw IllegalStateException("database unavailable")
             }
             invocation.callRealMethod()
-        }.`when`(recordTrades).record(anyList())
+        }.`when`(tradeTape).record(anyList())
 
         MatchingRunner(kafka.bootstrapServers, dir.resolve("journal.bin")).use { runner ->
             runner.start()

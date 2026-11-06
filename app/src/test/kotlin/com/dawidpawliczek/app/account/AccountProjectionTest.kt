@@ -1,14 +1,14 @@
 package com.dawidpawliczek.app.account
 
 import com.dawidpawliczek.app.TestcontainersConfiguration
-import com.dawidpawliczek.app.account.application.model.AccountOrder
-import com.dawidpawliczek.app.account.application.model.Balance
-import com.dawidpawliczek.app.account.application.model.Balances
-import com.dawidpawliczek.app.account.application.model.Deposit
-import com.dawidpawliczek.app.account.application.model.DepositStatus
-import com.dawidpawliczek.app.account.application.model.Fill
-import com.dawidpawliczek.app.account.application.model.OrderStatus
-import com.dawidpawliczek.app.account.application.port.inbound.ProjectAccountEvents
+import com.dawidpawliczek.app.account.service.AccountProjectionService
+import com.dawidpawliczek.app.account.structures.AccountOrder
+import com.dawidpawliczek.app.account.structures.Balance
+import com.dawidpawliczek.app.account.structures.Balances
+import com.dawidpawliczek.app.account.structures.Deposit
+import com.dawidpawliczek.app.account.structures.DepositStatus
+import com.dawidpawliczek.app.account.structures.Fill
+import com.dawidpawliczek.app.account.structures.OrderStatus
 import com.dawidpawliczek.app.auth.JwtService
 import com.dawidpawliczek.app.auth.user.User
 import com.dawidpawliczek.contracts.Asset
@@ -49,7 +49,7 @@ class AccountProjectionTest {
     lateinit var client: RestTestClient
 
     @Autowired
-    lateinit var projection: ProjectAccountEvents
+    lateinit var projection: AccountProjectionService
 
     @Autowired
     lateinit var jwtService: JwtService
