@@ -15,12 +15,12 @@ docker compose -f devops/docker-compose.yml up -d kafka postgres
 cd frontend && pnpm dev
 ```
 
-| Service          | Needs                              | Listens on | State                        |
-|------------------|------------------------------------|------------|------------------------------|
-| matching service | Kafka                              | 9400       | WAL in the working directory |
-| gateway          | Kafka, TimescaleDB                 | 8080       | the database                 |
-| bot crowd        | Kafka, a running matching service  |            | none; runs until interrupted |
-| frontend         | the gateway and a source of trades | 5173       | none                         |
+| Service          | Needs                                            | Listens on | State                                 |
+|------------------|--------------------------------------------------|------------|---------------------------------------|
+| matching service | Kafka                                            | 9400       | WAL in the working directory          |
+| gateway          | Kafka, TimescaleDB                               | 8080       | the database                          |
+| bot crowd        | Kafka, a matching service, the migrated database |            | bot user rows; runs until interrupted |
+| frontend         | the gateway and a source of trades               | 5173       | none                                  |
 
 The database is TimescaleDB everywhere: Compose, Kubernetes and both Testcontainers
 setups. It must be the Community build, because continuous aggregates need its license.
@@ -55,6 +55,9 @@ before committing.
 | `MID_PRICE`                             | crowd                   | 10000                                       |
 | `PRICE_BAND`                            | crowd                   | 100                                         |
 | `SEED`                                  | crowd                   | 42                                          |
+| `DATABASE_URL`                          | crowd                   | `jdbc:postgresql://localhost:5432/exchange` |
+| `DATABASE_USERNAME`                     | crowd                   | `exchange`                                  |
+| `DATABASE_PASSWORD`                     | crowd                   | `exchange`                                  |
 | `VITE_WS_URL`                           | frontend                | `ws://localhost:8080`                       |
 
 ## Build system
@@ -95,8 +98,8 @@ and keeps the volumes. The last stops it and wipes every volume.
 | `prometheus` | `prom/prometheus`       | 9090      | `promdata`    |            |
 | `grafana`    | `grafana/grafana`       | 3000      | `grafanadata` |            |
 
-The gateway waits for the Kafka and database health checks. Inside the network, Kafka is
-at `kafka:29092`. The database name, user and password are all `exchange`. Grafana
+The gateway waits for the Kafka and database health checks. The crowd retries its account
+seed until the gateway's migration has run. Inside the network, Kafka is at `kafka:29092`. The database name, user and password are all `exchange`. Grafana
 admits anonymous viewers.
 
 The crowd's variables pass through from the shell, so `BOT_COUNT=1000 just compose-up`
@@ -141,3 +144,7 @@ port forwarded, drive the gateway as under Compose. `just down` deletes the clus
 Sequence numbers restart with an empty journal, while the topics and the account
 projection still hold the old ones. Reset the journal, the topics and the database
 together.
+
+An access token from before a reset stays valid until it expires. A command sent with it
+can name a user the new database lacks, which stalls the account projection. Log in again
+after a reset.

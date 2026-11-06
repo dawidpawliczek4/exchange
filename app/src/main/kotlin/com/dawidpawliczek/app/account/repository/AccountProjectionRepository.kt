@@ -17,17 +17,6 @@ import java.time.ZoneOffset
 class AccountProjectionRepository(
     private val jdbc: JdbcClient,
 ) {
-    fun ensureUser(
-        userId: Long,
-        timestamp: Long,
-    ) {
-        jdbc
-            .sql(INSERT_USER)
-            .param("userId", userId)
-            .param("ts", at(timestamp))
-            .update()
-    }
-
     fun saveBalance(event: BalanceChanged) {
         jdbc
             .sql(UPSERT_BALANCE)
@@ -128,13 +117,6 @@ class AccountProjectionRepository(
     private fun at(timestamp: Long): OffsetDateTime = OffsetDateTime.ofInstant(Instant.ofEpochMilli(timestamp), ZoneOffset.UTC)
 
     private companion object {
-        const val INSERT_USER =
-            """
-            INSERT INTO users (id, created_at)
-            VALUES (:userId, :ts)
-            ON CONFLICT (id) DO NOTHING
-            """
-
         const val UPSERT_BALANCE =
             """
             INSERT INTO account_balances (user_id, asset, available, reserved, seq, ts)

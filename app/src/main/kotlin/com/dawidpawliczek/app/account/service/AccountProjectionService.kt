@@ -25,7 +25,6 @@ class AccountProjectionService(
 
     @Transactional
     fun project(events: List<AccountEvent>) {
-        events.distinctBy { it.userId() }.forEach { repository.ensureUser(it.userId(), it.timestamp()) }
         events.forEach(::apply)
     }
 

@@ -9,6 +9,8 @@ dependencies {
     implementation(project(":contracts"))
     implementation(libs.kafkaClients)
     implementation(libs.micrometerPrometheus)
+    runtimeOnly(platform(libs.springBootBom))
+    runtimeOnly(libs.postgresql)
     testImplementation(libs.junitJupiter)
     testImplementation(libs.testcontainersJunit)
     testImplementation(libs.testcontainersKafka)

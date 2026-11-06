@@ -35,7 +35,7 @@ The `justfile` is the operational entry point; `just` lists every recipe. Gradle
 docker compose -f devops/docker-compose.yml up -d kafka postgres
 ./gradlew :matching-service:run                    # needs Kafka
 ./gradlew :app:bootRun                             # needs Kafka and Postgres
-./gradlew :agent-crowd:run                         # bot crowd; BOT_COUNT MID_PRICE PRICE_BAND SEED
+./gradlew :agent-crowd:run                         # needs Kafka and migrated Postgres; BOT_COUNT MID_PRICE PRICE_BAND SEED
 ./gradlew :frontend:build                          # vue-tsc + vite build into frontend/build/dist
 cd frontend && pnpm dev                            # UI with HMR, or ./gradlew :frontend:pnpmDev
 
@@ -58,7 +58,7 @@ never touches Kafka or Spring.
 | `:engine`           | Order book, ledger and the pure `Engine` core inside a single-writer shell  |
 | `:matching-service` | Hosts the engine off Kafka: WAL, fact-to-event translation, metrics         |
 | `:app`              | Gateway: JWT auth, order REST, market-data WebSocket, candles, account view |
-| `:agent-crowd`      | Zero-intelligence bots placing random limit orders through Kafka            |
+| `:agent-crowd`      | Zero-intelligence bots: seeded user rows, random limit orders through Kafka  |
 | `:frontend`         | Vue trading UI: a candles chart fed by the WebSocket                        |
 | `:benchmark`        | JMH throughput and HdrHistogram latency harnesses                           |
 | `:e2e`              | Testcontainers Kafka + TimescaleDB, gateway and matching service in-process |

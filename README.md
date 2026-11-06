@@ -87,7 +87,7 @@ from Gradle (Kafka defaults to `localhost:9092`):
 docker compose -f devops/docker-compose.yml up -d kafka postgres
 ./gradlew :matching-service:run   # needs Kafka
 ./gradlew :app:bootRun            # needs Kafka and Postgres
-./gradlew :agent-crowd:run        # bot crowd; needs Kafka and a running matching service
+./gradlew :agent-crowd:run        # bot crowd; needs Kafka, a running matching service and the migrated database
 ```
 
 ## Kubernetes

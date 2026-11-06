@@ -12,6 +12,7 @@ import org.apache.kafka.clients.producer.ProducerConfig
 import org.apache.kafka.clients.producer.ProducerRecord
 import org.apache.kafka.common.serialization.ByteArraySerializer
 import org.apache.kafka.common.serialization.StringSerializer
+import java.sql.SQLException
 import java.util.Properties
 import java.util.SplittableRandom
 import java.util.concurrent.CountDownLatch
@@ -20,6 +21,7 @@ import java.util.concurrent.Executors
 private const val FIRST_BOT_USER_ID = 1_000_000L
 private const val CASH_PER_BOT = 1_000_000_000L
 private const val ASSET_PER_BOT = 1_000_000L
+private const val SEED_RETRY_INTERVAL_MS = 1_000L
 
 fun main() {
     val bootstrapServers = System.getenv("KAFKA_BOOTSTRAP_SERVERS") ?: "localhost:9092"
@@ -27,6 +29,11 @@ fun main() {
     val midPrice = System.getenv("MID_PRICE")?.toLong() ?: 10_000L
     val priceBand = System.getenv("PRICE_BAND")?.toLong() ?: 100L
     val seed = System.getenv("SEED")?.toLong() ?: 42L
+    val databaseUrl = System.getenv("DATABASE_URL") ?: "jdbc:postgresql://localhost:5432/exchange"
+    val databaseUsername = System.getenv("DATABASE_USERNAME") ?: "exchange"
+    val databasePassword = System.getenv("DATABASE_PASSWORD") ?: "exchange"
+
+    awaitBotAccounts(databaseUrl, databaseUsername, databasePassword, botCount)
 
     val producer =
         KafkaProducer<String, ByteArray>(
@@ -53,6 +60,23 @@ fun main() {
             }
         }
         done.await()
+    }
+}
+
+private fun awaitBotAccounts(
+    url: String,
+    username: String,
+    password: String,
+    botCount: Int,
+) {
+    while (true) {
+        try {
+            seedBotAccounts(url, username, password, FIRST_BOT_USER_ID, botCount)
+            return
+        } catch (e: SQLException) {
+            System.err.println("bot accounts not seeded, retrying: ${e.message}")
+            Thread.sleep(SEED_RETRY_INTERVAL_MS)
+        }
     }
 }
 

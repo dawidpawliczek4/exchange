@@ -33,12 +33,14 @@ import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureRestTe
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.context.annotation.Import
 import org.springframework.core.ParameterizedTypeReference
+import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.http.MediaType
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.test.context.ActiveProfiles
 import org.springframework.test.web.servlet.client.RestTestClient
 import tools.jackson.databind.JsonNode
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @AutoConfigureRestTestClient
@@ -59,11 +61,13 @@ class AccountProjectionTest {
 
     private val alice = 7_000_001L
     private val bob = 7_000_002L
+    private val stranger = 7_000_003L
     private val at = 1_756_900_000_000L
 
     @BeforeEach
     fun resetDatabase() {
         jdbc.execute("DELETE FROM users")
+        listOf(alice, bob).forEach { jdbc.update("INSERT INTO users (id, created_at) VALUES (?, now())", it) }
     }
 
     @Nested
@@ -100,10 +104,10 @@ class AccountProjectionTest {
         }
 
         @Test
-        fun `create the user an event names when the gateway never registered it`() {
-            project(BalanceChanged(1, at, alice, Asset.QUOTE, 1_000, 0))
-
-            assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM users WHERE id = ?", Int::class.java, alice))
+        fun `refuse an event of a user that is not registered`() {
+            assertFailsWith<DataIntegrityViolationException> {
+                project(BalanceChanged(1, at, stranger, Asset.QUOTE, 1_000, 0))
+            }
         }
 
         @Test

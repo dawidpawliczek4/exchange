@@ -74,9 +74,14 @@ services:
       MID_PRICE: ${MID_PRICE:-10000}
       PRICE_BAND: ${PRICE_BAND:-100}
       SEED: ${SEED:-42}
+      DATABASE_URL: jdbc:postgresql://postgres:5432/exchange
+      DATABASE_USERNAME: exchange
+      DATABASE_PASSWORD: exchange
     depends_on:
       kafka:
         condition: service_healthy
+      gateway:
+        condition: service_started
     restart: on-failure
 
   prometheus:

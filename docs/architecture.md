@@ -26,7 +26,7 @@ the services adapt it to Kafka and HTTP.
 | `:engine`           | Java                  | Order book, ledger, the pure engine core, the single-writer shell, WAL format |
 | `:matching-service` | Kotlin                | Hosts the engine off Kafka, translates facts to events, owns metrics          |
 | `:app`              | Kotlin, Spring Boot 4 | Gateway: JWT auth, order REST, market-data WebSocket, trades tape, candles    |
-| `:agent-crowd`      | Kotlin                | Seeded zero-intelligence bots producing straight to Kafka                     |
+| `:agent-crowd`      | Kotlin                | Seeded zero-intelligence bots with their own user rows, producing to Kafka     |
 | `:frontend`         | Vue 3, TypeScript     | Trading UI with a candle chart; not yet served by the gateway                 |
 | `:benchmark`        | Java, JMH             | Engine harnesses, see [benchmarking.md](benchmarking.md)                      |
 | `:e2e`              | Kotlin, tests only    | Testcontainers Kafka and TimescaleDB, gateway and matching service in-process |
@@ -338,8 +338,10 @@ ledger published, never recomputed from trades
 An order is open, partially filled, filled, cancelled, expired or rejected. A partially
 filled order is still in the book.
 
-The projection covers every user on the stream, the crowd's bots included. A user the
-gateway never registered gets a user row from its first event, without credentials.
+The projection covers every user on the stream, the crowd's bots included, and creates no
+users. The crowd inserts its bots' user rows at startup, without credentials. An event of
+a user without a row fails its poll, so the projection stalls for every user until that
+row is added.
 
 Every write is idempotent, as
 [ADR-0006](adr/0006-recovery-republishes-unpublished-events.md) requires. A deposit, a
