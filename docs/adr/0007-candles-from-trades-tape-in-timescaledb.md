@@ -54,7 +54,7 @@ candle state.
 
 History is served by `GET /marketdata/candles?from&to` (epoch millis). The candle
 WebSocket is removed. The chart loads history over REST and extends the last bar from
-the existing raw `/marketdata` feed, using the same epoch-aligned bucket rule.
+the existing raw `/marketdata/events/stream` feed, using the same epoch-aligned bucket rule.
 
 Only the 5-second aggregate exists; hierarchical aggregates, retention and compression are
 not introduced until something needs them.

@@ -44,7 +44,7 @@ Then drive it — or run `just demo` for the whole flow in one command (needs `j
 
 ```bash
 # Watch trades over WebSocket
-websocat ws://localhost:8080/marketdata
+websocat ws://localhost:8080/marketdata/events/stream
 
 # Register a user → { "accessToken": "...", "refreshToken": "..." }
 TOKEN=$(curl -sX POST localhost:8080/auth/credentials/register \

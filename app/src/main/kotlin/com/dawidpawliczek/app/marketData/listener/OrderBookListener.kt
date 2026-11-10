@@ -1,6 +1,7 @@
 package com.dawidpawliczek.app.marketData.listener
 
 import com.dawidpawliczek.app.config.KafkaListenerConfig
+import com.dawidpawliczek.app.marketData.service.OrderBookFeedService
 import com.dawidpawliczek.app.marketData.service.OrderBookService
 import com.dawidpawliczek.contracts.Topics
 import com.dawidpawliczek.contracts.event.MarketEventCodec
@@ -12,6 +13,7 @@ import org.springframework.stereotype.Component
 @Component
 class OrderBookListener(
     private val orderBook: OrderBookService,
+    private val feed: OrderBookFeedService,
 ) {
     @KafkaListener(
         topicPartitions = [
@@ -25,9 +27,12 @@ class OrderBookListener(
         batch = "true",
     )
     fun onMessages(payloads: List<ByteArray>) {
-        for (payload in payloads) {
-            val event = MarketEventCodec.decode(payload)
-            orderBook.apply(event)
+        try {
+            for (payload in payloads) {
+                orderBook.apply(MarketEventCodec.decode(payload))
+            }
+        } finally {
+            feed.broadcast(orderBook.orderBookL2snapshot())
         }
     }
 }

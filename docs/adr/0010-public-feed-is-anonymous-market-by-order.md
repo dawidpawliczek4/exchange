@@ -7,8 +7,8 @@ Status: accepted · Date: 2026-09-28
 The public topic `orders.trades` had two problems.
 
 It **leaked identities**. Every trade carried `makerUserId` and `takerUserId`, and every
-cancel carried the owner's `userId`. These went to every `/marketdata` WebSocket client and
-into the gateway's `trades` table. From the public feed alone anyone could reconstruct
+cancel carried the owner's `userId`. These went to every `/marketdata/events/stream`
+WebSocket client and into the gateway's `trades` table. From the public feed alone anyone could reconstruct
 another participant's position, PnL and style, and trade against it. No venue publishes
 this. Nasdaq ITCH, Coinbase's `full` channel and Kraken's L3 feed carry order ids only (ITCH
 has opt-in attribution per order). A participant learns about their own fills privately.
@@ -59,8 +59,8 @@ The engine gains the `Rested` fact, produced by `OrderBook.submit`, which now re
 `List<Fact>` in the order things happened. `FeedTranslator` maps `Matched` → `TradeEvent`,
 `Rested` → `OrderAdded` and `Cancelled` → `OrderDeleted`.
 
-The gateway stops passing contract records to Jackson. `/marketdata` frames are
-gateway-owned DTOs with a `type` discriminator (`trade`, `orderAdded`, `orderDeleted`),
+The gateway stops passing contract records to Jackson. `/marketdata/events/stream` frames
+are gateway-owned DTOs with a `type` discriminator (`trade`, `orderAdded`, `orderDeleted`),
 pinned by exact-string tests. The `trades` table drops `maker_user_id` / `taker_user_id`
 and gains `taker_side`.
 

@@ -48,7 +48,7 @@ demo:
         -H 'Content-Type: application/json' \
         -d "{\"side\":\"$side\",\"price\":100,\"market\":false,\"quantity\":5}"
     done
-    echo "posted two crossing orders — watch: websocat ws://localhost:8080/marketdata"
+    echo "posted two crossing orders — watch: websocat ws://localhost:8080/marketdata/events/stream"
 
 # --- Kubernetes (kind + Strimzi) ---------------------------------------------
 

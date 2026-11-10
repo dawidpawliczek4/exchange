@@ -15,7 +15,7 @@ import org.springframework.web.servlet.HandlerExceptionResolver
 @Configuration
 class SecurityConfig(
     private val jwtService: JwtService,
-    @Qualifier("handlerExceptionResolver") private val exceptionResolver: HandlerExceptionResolver,
+    @param:Qualifier("handlerExceptionResolver") private val exceptionResolver: HandlerExceptionResolver,
 ) {
     @Bean
     fun securityFilterChain(http: HttpSecurity): SecurityFilterChain =

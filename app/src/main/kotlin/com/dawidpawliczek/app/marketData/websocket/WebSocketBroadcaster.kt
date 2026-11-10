@@ -20,12 +20,15 @@ class WebSocketBroadcaster : TextWebSocketHandler() {
         sessions.remove(session)
     }
 
-    fun subscriberCount(): Int = sessions.size
-
     fun broadcast(json: String) {
         val msg = TextMessage(json)
         for (s in sessions) {
-            if (s.isOpen) s.sendMessage(msg)
+            try {
+                s.sendMessage(msg)
+            } catch (_: Exception) {
+                sessions.remove(s)
+                runCatching { s.close(CloseStatus.SERVER_ERROR) }
+            }
         }
     }
 }

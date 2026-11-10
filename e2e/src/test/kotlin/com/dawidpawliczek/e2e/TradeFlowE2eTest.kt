@@ -116,7 +116,7 @@ class TradeFlowE2eTest {
             val messages = LinkedBlockingQueue<String>()
             val session =
                 StandardWebSocketClient()
-                    .execute(collector(messages), "ws://localhost:$port/marketdata")
+                    .execute(collector(messages), "ws://localhost:$port/marketdata/events/stream")
                     .get(10, TimeUnit.SECONDS)
 
             for (container in listenerRegistry.listenerContainers) {
@@ -186,7 +186,13 @@ class TradeFlowE2eTest {
             val messages = LinkedBlockingQueue<String>()
             val session =
                 StandardWebSocketClient()
-                    .execute(collector(messages), "ws://localhost:$port/marketdata")
+                    .execute(collector(messages), "ws://localhost:$port/marketdata/events/stream")
+                    .get(10, TimeUnit.SECONDS)
+
+            val books = LinkedBlockingQueue<String>()
+            val bookSession =
+                StandardWebSocketClient()
+                    .execute(collector(books), "ws://localhost:$port/marketdata/book/stream")
                     .get(10, TimeUnit.SECONDS)
 
             for (container in listenerRegistry.listenerContainers) {
@@ -205,6 +211,15 @@ class TradeFlowE2eTest {
             postOrder(tokens.accessToken, "BUY", 100, 5)
             assertEquals(1L, nextFrame(messages, "orderAdded").get("orderId").asLong())
             assertTrue(framesWithin(messages, 2).none { it.get("type").asString() == "trade" }, "cancelled order must not trade")
+
+            val book = bookFrame(books, 3)
+            assertEquals(setOf("seq", "bids", "asks"), keys(book))
+            val bid = book.get("bids").single()
+            assertEquals(setOf("price", "quantity"), keys(bid))
+            assertEquals(100L, bid.get("price").asLong())
+            assertEquals(5L, bid.get("quantity").asLong())
+            assertTrue(book.get("asks").isEmpty)
+            bookSession.close()
 
             val orders =
                 awaitAccount(tokens.accessToken, "/account/orders") { orders ->
@@ -248,7 +263,7 @@ class TradeFlowE2eTest {
             val messages = LinkedBlockingQueue<String>()
             val session =
                 StandardWebSocketClient()
-                    .execute(collector(messages), "ws://localhost:$port/marketdata")
+                    .execute(collector(messages), "ws://localhost:$port/marketdata/events/stream")
                     .get(10, TimeUnit.SECONDS)
 
             for (container in listenerRegistry.listenerContainers) {
@@ -406,9 +421,22 @@ class TradeFlowE2eTest {
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
         while (true) {
             val json = messages.poll(deadline - System.nanoTime(), TimeUnit.NANOSECONDS)
-            assertNotNull(json, "no $type frame arrived on /marketdata within 30s")
+            assertNotNull(json, "no $type frame arrived on the event stream within 30s")
             val frame = mapper.readTree(json)
             if (frame.get("type").asString() == type) return frame
+        }
+    }
+
+    private fun bookFrame(
+        books: BlockingQueue<String>,
+        seq: Long,
+    ): JsonNode {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
+        while (true) {
+            val json = books.poll(deadline - System.nanoTime(), TimeUnit.NANOSECONDS)
+            assertNotNull(json, "no book frame with seq $seq arrived within 30s")
+            val frame = mapper.readTree(json)
+            if (frame.get("seq").asLong() == seq) return frame
         }
     }
 

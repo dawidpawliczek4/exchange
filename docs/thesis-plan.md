@@ -42,7 +42,7 @@ is the advisor's call. Advisor: dr Wiktor Zychla.
 - [x] Deposit endpoint in the gateway. Deviation: an explicit deposit instead of funds at registration, no treasury
 - [x] Cancel endpoint in the gateway
 - [x] Account projection from `events.account`, served under `GET /account`: balances, orders with fills, deposits. Balances come from the ledger's events, never recomputed from trades
-- [ ] Book projection from `events.market`, served as `GET /marketdata/book` and pushed on the WebSocket
+- [x] Book projection from `events.market`, served as `GET /marketdata/book` and pushed on the WebSocket
 - [ ] Frontend: book, order form, balances, own orders with cancel, trade tape
 - [x] `just demo`, the README quick start and the e2e test go through the gateway
 - [x] `rust-core/` out of `main`

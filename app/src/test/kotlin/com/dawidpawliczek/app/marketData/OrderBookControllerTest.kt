@@ -1,12 +1,14 @@
 package com.dawidpawliczek.app.marketData
 
 import com.dawidpawliczek.app.TestcontainersConfiguration
+import com.dawidpawliczek.app.marketData.listener.OrderBookListener
 import com.dawidpawliczek.app.marketData.service.OrderBook
 import com.dawidpawliczek.app.marketData.service.OrderBookService
 import com.dawidpawliczek.app.marketData.structures.OrderBookL2snapshot
 import com.dawidpawliczek.app.marketData.structures.PriceLevel
 import com.dawidpawliczek.contracts.Side
 import com.dawidpawliczek.contracts.event.MarketEvent
+import com.dawidpawliczek.contracts.event.MarketEventCodec
 import com.dawidpawliczek.contracts.event.OrderAdded
 import com.dawidpawliczek.contracts.event.OrderDeleted
 import com.dawidpawliczek.contracts.event.TradeEvent
@@ -19,18 +21,26 @@ import org.junit.jupiter.params.provider.MethodSource
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureRestTestClient
 import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.boot.test.web.server.LocalServerPort
 import org.springframework.context.annotation.Import
 import org.springframework.core.ParameterizedTypeReference
 import org.springframework.test.context.ActiveProfiles
 import org.springframework.test.web.servlet.client.RestTestClient
+import org.springframework.web.socket.TextMessage
+import org.springframework.web.socket.WebSocketSession
+import org.springframework.web.socket.client.standard.StandardWebSocketClient
+import org.springframework.web.socket.handler.TextWebSocketHandler
 import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -43,6 +53,15 @@ class OrderBookControllerTest {
 
     @Autowired
     lateinit var orderBookService: OrderBookService
+
+    @Autowired
+    lateinit var listener: OrderBookListener
+
+    @Autowired
+    lateinit var mapper: ObjectMapper
+
+    @LocalServerPort
+    var port: Int = 0
 
     @BeforeEach
     fun reset() {
@@ -215,6 +234,60 @@ class OrderBookControllerTest {
         orderBookService.apply(OrderAdded(next, next, 50, Side.SELL, 20, 1))
         assertEquals(next, book().seq)
     }
+
+    @Test
+    fun `a batch ends in one frame with the whole book`() {
+        val frames = LinkedBlockingQueue<String>()
+        val session = subscribe(frames)
+
+        listener.onMessages(
+            encoded(
+                OrderAdded(1, 1, 1, Side.BUY, 10, 5),
+                OrderAdded(2, 2, 2, Side.SELL, 12, 7),
+                TradeEvent(3, 3, 1, 3, Side.SELL, 10, 2),
+            ),
+        )
+
+        assertEquals(book(), nextFrame(frames))
+        assertEquals(3, book().seq)
+        assertEquals(null, frames.poll(200, TimeUnit.MILLISECONDS))
+        session.close()
+    }
+
+    @Test
+    fun `a rejected batch still pushes the book it reached`() {
+        val frames = LinkedBlockingQueue<String>()
+        val session = subscribe(frames)
+
+        assertFailsWith<IllegalStateException> {
+            listener.onMessages(encoded(OrderAdded(1, 1, 1, Side.BUY, 10, 5), OrderDeleted(2, 2, 9)))
+        }
+
+        assertEquals(OrderBookL2snapshot(1, listOf(PriceLevel(10, 5)), emptyList()), nextFrame(frames))
+        session.close()
+    }
+
+    private fun subscribe(frames: LinkedBlockingQueue<String>): WebSocketSession =
+        StandardWebSocketClient()
+            .execute(
+                object : TextWebSocketHandler() {
+                    override fun handleTextMessage(
+                        session: WebSocketSession,
+                        message: TextMessage,
+                    ) {
+                        frames.add(message.payload)
+                    }
+                },
+                "ws://localhost:$port/marketdata/book/stream",
+            ).get(10, TimeUnit.SECONDS)
+
+    private fun nextFrame(frames: LinkedBlockingQueue<String>): OrderBookL2snapshot {
+        val json = frames.poll(10, TimeUnit.SECONDS)
+        assertNotNull(json, "no book frame arrived within 10s")
+        return mapper.readValue(json, OrderBookL2snapshot::class.java)
+    }
+
+    private fun encoded(vararg events: MarketEvent): List<ByteArray> = events.map(MarketEventCodec::encode)
 
     private fun book(): OrderBookL2snapshot =
         client

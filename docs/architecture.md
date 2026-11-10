@@ -277,10 +277,10 @@ a 500 without detail; its message is logged, never returned.
 
 | Consumer           | Feed    | Group            | Offset reset | Sink                                           |
 |--------------------|---------|------------------|--------------|------------------------------------------------|
-| WebSocket fanout   | market  | one per instance | `latest`     | the market-data WebSocket, one frame per event |
+| WebSocket fanout   | market  | one per instance | `latest`     | the event stream, one frame per event          |
 | trades tape        | market  | one stable group | `earliest`   | the trades hypertable, one insert per poll     |
 | account projection | account | one stable group | `earliest`   | the account tables, one transaction per poll   |
-| order book         | market  | none             | offset 0     | the in-memory book, one event at a time        |
+| order book         | market  | none             | offset 0     | the in-memory book, then the book stream       |
 
 The fanout is stateless, so a fresh instance wants only what happens from now on. The
 tape and the account projection must hold every event exactly once across restarts, so
@@ -295,8 +295,15 @@ stops on that poll and serves its last state.
 
 ### Market data
 
-The gateway maps each event to a JSON frame of its own with a type discriminator. The e2e
-test pins each frame's key set on the real WebSocket.
+The gateway serves two public WebSocket streams.
+
+| Stream | Path                        | Frame                         |
+|--------|-----------------------------|-------------------------------|
+| events | `/marketdata/events/stream` | one per market event          |
+| book   | `/marketdata/book/stream`   | the whole book, once per poll |
+
+The event stream maps each event to a JSON frame of its own with a type discriminator.
+The e2e test pins each frame's key set on the real WebSocket.
 
 | Frame          | Fields beyond type, sequence number and timestamp           |
 |----------------|-------------------------------------------------------------|
@@ -307,9 +314,14 @@ test pins each frame's key set on the real WebSocket.
 The book endpoint returns the price levels of each side, best first, with the sequence
 number of the last event applied. A level carries its price and the summed quantity.
 
-The WebSocket transport receives serialized frames and knows nothing of the contracts.
-Per-session error handling is not yet there, so a dead client aborts the rest of a
-broadcast.
+A book frame has the shape of the endpoint's response. The book is pushed after every
+poll, including one it stopped on, so the stream always matches the endpoint. A new
+connection receives nothing until the next poll. A client connects first, then reads the
+endpoint, and keeps a book only when its sequence number is higher than the one it holds.
+
+The WebSocket transport receives serialized frames and knows nothing of the contracts. A
+failed send closes that session and the broadcast continues. A send blocks, so a slow
+client delays every session behind it and the consumer that feeds the stream.
 
 ### Trades tape and candles
 

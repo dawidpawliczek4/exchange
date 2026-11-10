@@ -139,7 +139,10 @@ the endpoint. The book lives in memory, so each test starts from an emptied one.
 aggregation per level, the order of levels on both sides and the JSON key sets. A
 redelivered batch applies only its new events. An event the book rejects leaves the
 response unchanged, and the next valid event still applies. One test runs a writer against
-concurrent readers and asserts that every snapshot is the state after a whole event.
+concurrent readers and asserts that every snapshot is the state after a whole event. Two
+tests hand the book's consumer an encoded batch and listen on the book stream. A batch
+ends in one frame equal to the endpoint's response, and a rejected batch still pushes the
+book it reached.
 
 Kotlin test names are backtick sentences describing behaviour; Java tests use camelCase.
 
@@ -158,7 +161,8 @@ end to end. Last, it polls the account endpoints until both orders are filled, e
 its own fill.
 
 The cancel flow asserts the cancelled order, the open order and the reserved balance on
-the account endpoints. A third test makes the tape fail one poll twelve times and asserts
+the account endpoints. It also listens on the book stream and pins the key sets of the
+book frame and of a level. A third test makes the tape fail one poll twelve times and asserts
 the trade still reaches the candles, which pins the unlimited retry.
 
 Every test starts the engine on an empty journal against the same topics, so sequence
