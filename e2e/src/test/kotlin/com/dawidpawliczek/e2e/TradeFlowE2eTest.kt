@@ -4,8 +4,11 @@ import com.dawidpawliczek.app.ExchangeApplication
 import com.dawidpawliczek.app.auth.AuthTokens
 import com.dawidpawliczek.app.auth.user.UserRepository
 import com.dawidpawliczek.app.command.structures.PlaceOrderResponse
+import com.dawidpawliczek.app.marketData.service.OrderBookService
 import com.dawidpawliczek.app.marketData.service.TradeTapeService
 import com.dawidpawliczek.app.marketData.structures.Candle
+import com.dawidpawliczek.app.marketData.structures.OrderBookL2snapshot
+import com.dawidpawliczek.app.marketData.structures.PriceLevel
 import com.dawidpawliczek.contracts.Asset
 import com.dawidpawliczek.contracts.event.MarketEvent
 import com.dawidpawliczek.contracts.event.TradeEvent
@@ -85,6 +88,9 @@ class TradeFlowE2eTest {
     @Autowired
     lateinit var userRepository: UserRepository
 
+    @Autowired
+    lateinit var orderBook: OrderBookService
+
     @MockitoSpyBean
     lateinit var tradeTape: TradeTapeService
 
@@ -95,8 +101,9 @@ class TradeFlowE2eTest {
     lateinit var dir: Path
 
     @BeforeEach
-    fun resetDatabase() {
+    fun resetProjections() {
         userRepository.deleteAll()
+        orderBook.reset()
     }
 
     @Test
@@ -162,6 +169,8 @@ class TradeFlowE2eTest {
                 },
             )
 
+            awaitBook(OrderBookL2snapshot(seq = 2, bids = emptyList(), asks = emptyList()))
+
             session.close()
         }
     }
@@ -214,6 +223,8 @@ class TradeFlowE2eTest {
             assertEquals(999_500L, balances.get("QUOTE").get("available").asLong())
             assertEquals(1_000_000L, balances.get("BASE").get("available").asLong())
 
+            awaitBook(OrderBookL2snapshot(seq = 3, bids = listOf(PriceLevel(100, 5)), asks = emptyList()))
+
             session.close()
         }
     }
@@ -251,6 +262,8 @@ class TradeFlowE2eTest {
             val candle = awaitCandle(timestamp) { it.high == 250L }
             assertEquals(250L, candle.high)
             assertTrue(failures.get() <= 0, "the tape batch failed fewer than 12 times")
+
+            awaitBook(OrderBookL2snapshot(seq = 2, bids = emptyList(), asks = emptyList()))
 
             session.close()
         }
@@ -316,6 +329,25 @@ class TradeFlowE2eTest {
             val json = mapper.readTree(body)
             if (accept(json)) return json
             assertTrue(System.nanoTime() < deadline, "$uri did not reach the expected state within 30s: $body")
+            Thread.sleep(200)
+        }
+    }
+
+    private fun awaitBook(expected: OrderBookL2snapshot) {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
+        while (true) {
+            val book =
+                client
+                    .get()
+                    .uri("/marketdata/book")
+                    .exchange()
+                    .expectStatus()
+                    .isOk()
+                    .expectBody(OrderBookL2snapshot::class.java)
+                    .returnResult()
+                    .responseBody!!
+            if (book == expected) return
+            assertTrue(System.nanoTime() < deadline, "the book did not reach $expected within 30s: $book")
             Thread.sleep(200)
         }
     }

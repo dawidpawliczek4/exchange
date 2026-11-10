@@ -5,3 +5,8 @@ server:
   tomcat:
     accept-count: 2000
     max-connections: 4000
+
+spring:
+  kafka:
+    admin:
+      auto-create: false

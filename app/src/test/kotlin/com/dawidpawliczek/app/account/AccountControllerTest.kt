@@ -46,7 +46,7 @@ import kotlin.test.assertFailsWith
 @AutoConfigureRestTestClient
 @ActiveProfiles("test")
 @Import(TestcontainersConfiguration::class)
-class AccountProjectionTest {
+class AccountControllerTest {
     @Autowired
     lateinit var client: RestTestClient
 

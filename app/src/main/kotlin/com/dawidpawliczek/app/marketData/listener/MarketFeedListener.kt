@@ -10,7 +10,7 @@ import org.springframework.stereotype.Component
 class MarketFeedListener(
     private val marketFeed: MarketFeedService,
 ) {
-    @KafkaListener(topics = [Topics.EVENTS_MARKET])
+    @KafkaListener(topics = [Topics.EVENTS_MARKET], groupId = $$"gateway-feed-${random.uuid}")
     fun onMessage(payload: ByteArray) {
         marketFeed.broadcast(MarketEventCodec.decode(payload))
     }

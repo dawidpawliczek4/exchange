@@ -118,8 +118,9 @@ foreign-key order.
 | `CredentialsControllerTest` | registration and login                                                       |
 | `SessionControllerTest`     | refresh and logout, including refresh-token reuse after logout               |
 | `ProblemDetailShapeTest`    | the problem-detail shape for each error status and the JWT filter            |
-| `CandleHistoryTest`         | the trades tape and the candle endpoint                                      |
-| `AccountProjectionTest`     | the account projection and the account endpoints                             |
+| `CandleControllerTest`      | the trades tape and the candle endpoint                                      |
+| `AccountControllerTest`     | the account projection and the account endpoints                             |
+| `OrderBookControllerTest`   | the order book projection and the book endpoint                              |
 
 Auth tests drive the real filter chain, through a protected endpoint that exists in the
 test sources only. Tokens for any user id are minted directly. The candle test records
@@ -132,6 +133,13 @@ The account test projects hand-built account events, without Kafka, and reads th
 through the endpoints. It pins each order status, idempotence under a redelivered batch,
 both client id filters and the JSON key sets. It also pins that one user cannot read
 another's account.
+
+The book test applies hand-built market events, without Kafka, and reads the book through
+the endpoint. The book lives in memory, so each test starts from an emptied one. It pins
+aggregation per level, the order of levels on both sides and the JSON key sets. A
+redelivered batch applies only its new events. An event the book rejects leaves the
+response unchanged, and the next valid event still applies. One test runs a writer against
+concurrent readers and asserts that every snapshot is the state after a whole event.
 
 Kotlin test names are backtick sentences describing behaviour; Java tests use camelCase.
 
@@ -154,7 +162,10 @@ the account endpoints. A third test makes the tape fail one poll twelve times an
 the trade still reaches the candles, which pins the unlimited retry.
 
 Every test starts the engine on an empty journal against the same topics, so sequence
-numbers restart. Deleting the users before each test clears the projection with them.
+numbers restart. Deleting the users before each test clears the account projection with
+them, and the order book is emptied beside it. Each test ends by polling the book endpoint
+until it shows the book the engine's events leave. The book has then consumed the whole
+test, so no late event reaches the emptied book of the next one.
 
 The test waits for listener assignment before the first order, and reads frames with a
 bounded poll. A cancelled order must not trade, which a short bounded poll asserts by

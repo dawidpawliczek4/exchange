@@ -22,7 +22,7 @@ import kotlin.test.assertEquals
 @AutoConfigureRestTestClient
 @ActiveProfiles("test")
 @Import(TestcontainersConfiguration::class)
-class CandleHistoryTest {
+class CandleControllerTest {
     @Autowired
     lateinit var client: RestTestClient
 

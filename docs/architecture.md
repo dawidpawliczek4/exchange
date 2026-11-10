@@ -280,12 +280,18 @@ a 500 without detail; its message is logged, never returned.
 | WebSocket fanout   | market  | one per instance | `latest`     | the market-data WebSocket, one frame per event |
 | trades tape        | market  | one stable group | `earliest`   | the trades hypertable, one insert per poll     |
 | account projection | account | one stable group | `earliest`   | the account tables, one transaction per poll   |
+| order book         | market  | none             | offset 0     | the in-memory book, one event at a time        |
 
 The fanout is stateless, so a fresh instance wants only what happens from now on. The
 tape and the account projection must hold every event exactly once across restarts, so
 their groups are stable. Both retry a failed poll until it succeeds. A database outage
 delays them and loses nothing, and consumer lag shows the stall. The fanout gives up on a
 poll that keeps failing.
+
+The order book has no durable copy and rebuilds from the whole topic on every start. It
+applies sequence numbers without a gap and skips one it has already applied. A gap, or an
+event naming an order the book does not hold, means the topic lost history. The book then
+stops on that poll and serves its last state.
 
 ### Market data
 
@@ -297,6 +303,9 @@ test pins each frame's key set on the real WebSocket.
 | `trade`        | maker order id, taker order id, taker side, price, quantity |
 | `orderAdded`   | order id, side, price, quantity                             |
 | `orderDeleted` | order id                                                    |
+
+The book endpoint returns the price levels of each side, best first, with the sequence
+number of the last event applied. A level carries its price and the summed quantity.
 
 The WebSocket transport receives serialized frames and knows nothing of the contracts.
 Per-session error handling is not yet there, so a dead client aborts the rest of a
