@@ -178,8 +178,8 @@ diverge. A rejected place never reaches the book.
 The order service is the shell around the engine. It owns a bounded queue, one writer
 thread, the WAL, the source-offset watermark and the order-id counter. A caller's future
 completes once its command is durable and applied, and carries no result. Facts leave
-only through the output port. A non-blocking submit sheds load on a full queue; it is not
-yet wired into the matching service.
+only through the output port. A full queue blocks the submitter, so the matching service
+stops polling until the writer catches up.
 
 For each batch, the writer:
 

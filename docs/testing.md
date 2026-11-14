@@ -223,7 +223,7 @@ store's signed-in state goes stale.
 
 ## Known gaps
 
-- The non-blocking submit on a full queue and the writer's fail-stop path are untested.
+- The writer's fail-stop path is untested.
 - There are no property tests yet for the
   [ledger's conservation](architecture.md#ledger). The oracle is per-asset conservation
   after every command of a random sequence.

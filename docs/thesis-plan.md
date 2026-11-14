@@ -46,7 +46,7 @@ is the advisor's call. Advisor: dr Wiktor Zychla.
 - [ ] Frontend: book, order form, balances, own orders with cancel, trade tape
 - [x] `just demo`, the README quick start and the e2e test go through the gateway
 - [x] `rust-core/` out of `main`
-- [ ] `submitOffer` wired with a rejection metric, or removed
+- [x] `submitOffer` wired with a rejection metric, or removed
 
 ### B. Durability and recovery
 

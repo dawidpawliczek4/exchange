@@ -37,12 +37,6 @@ public final class OrderService {
 
     private record Staged(Job job, WalRecord record) {}
 
-    public static final class EngineOverloadedException extends RuntimeException {
-        public EngineOverloadedException() {
-            super();
-        }
-    }
-
     public OrderService(CommandLog commandLog, EngineOutput output) {
         this(commandLog, output, System::currentTimeMillis);
     }
@@ -60,15 +54,6 @@ public final class OrderService {
         if (!running) return CompletableFuture.failedFuture(new IllegalStateException("engine stopped"));
         CompletableFuture<Void> box = new CompletableFuture<>();
         queue.put(new Job(cmd, sourceOffset, box));
-        return box;
-    }
-
-    public CompletableFuture<Void> submitOffer(Command cmd, long sourceOffset) throws InterruptedException {
-        if (!running) return CompletableFuture.failedFuture(new IllegalStateException("engine stopped"));
-        CompletableFuture<Void> box = new CompletableFuture<>();
-        if (!queue.offer(new Job(cmd, sourceOffset, box))) {
-            return CompletableFuture.failedFuture(new EngineOverloadedException());
-        }
         return box;
     }
 

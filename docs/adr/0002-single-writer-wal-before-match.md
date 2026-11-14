@@ -34,8 +34,8 @@ The LMAX/exchange-core pattern; account model direction per TigerBeetle.
 - Group commit amortises fsync across a batch — the dominant persistence cost scales
   with batch count, not command count. Batching is also visible in latency data (median
   *falls* with load; see benchmarking.md §3).
-- Backpressure is explicit: the queue is bounded; `submitOffer` fails fast with
-  `EngineOverloadedException` when full (not yet wired into the Kafka runner).
+- Backpressure is the bounded queue: a full queue blocks the submitter, so the Kafka
+  runner stops polling until the writer catches up.
 - The writer loop is fail-stop: any exception halts the engine and fails all queued
   futures, rather than continuing with possibly corrupt state.
 - No intra-engine parallelism — by design; throughput scaling beyond one core is out of
