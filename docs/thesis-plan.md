@@ -38,7 +38,7 @@ is the advisor's call. Advisor: dr Wiktor Zychla.
 ### A. Closing the user loop
 
 - [x] Event contract: `OrderAccepted`, `BalanceChanged` on `events.account`, `OrderAdded` on `events.market`, codecs and tests
-- [ ] Layout freeze: golden bytes for the command, event and WAL codecs
+- [x] Layout freeze: golden bytes for the command, event and WAL codecs
 - [x] Deposit endpoint in the gateway. Deviation: an explicit deposit instead of funds at registration, no treasury
 - [x] Cancel endpoint in the gateway
 - [x] Account projection from `events.account`, served under `GET /account`: balances, orders with fills, deposits. Balances come from the ledger's events, never recomputed from trades
