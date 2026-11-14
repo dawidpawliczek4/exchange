@@ -38,8 +38,9 @@ module to its users. Nothing depends on the services.
 
 Every topic carries fixed-width binary values with string keys. The fixed-width codecs
 are the long-term format; protobuf was struck from the plan. A field change edits the
-record and its byte layout together, and each codec has a round-trip test. Side, asset,
-liquidity and reject reason are one byte each, with SELL as 0 and BUY as 1.
+record, its byte layout and its golden bytes together. Side, asset, liquidity and reject
+reason are one byte each, with SELL as 0 and BUY as 1. The reject reason byte is the
+reason's declaration order, so a reorder breaks the wire.
 
 ### Commands
 

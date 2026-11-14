@@ -20,9 +20,11 @@ boundary, and the frontend mocks modules with vitest.
 
 ### Pure unit
 
-Codec tests assert round-trips plus a loud failure on an unknown type byte. The book and
-the ledger have no clock and no sequence numbers, so their tests assert whole fact lists
-by equality. Explicit order ids make the expected list exact.
+Codec tests assert round-trips plus a loud failure on an unknown type byte. Layout tests
+pin every type to fixed bytes, with one fixture per value of each one-byte field. Each
+field holds a distinct byte pattern, so a swapped or shifted field fails. The book and the
+ledger have no clock and no sequence numbers, so their tests assert whole fact lists by
+equality. Explicit order ids make the expected list exact.
 
 The ledger tests cover the deposit boundaries and the reservation mechanics in isolation.
 A zero, negative or overflowing deposit is refused and leaves the balance untouched. A
@@ -206,7 +208,7 @@ store's signed-in state goes stale.
 
 | Change                                                      | Test                                               |
 |-------------------------------------------------------------|----------------------------------------------------|
-| a byte layout                                               | the codec test: round-trip and unknown tag         |
+| a byte layout                                               | the codec test and the layout test's fixed bytes   |
 | matching semantics                                          | `OrderBookTest`, exact fact lists                  |
 | fact-to-event mapping, sequence numbers, the watermark cut  | `FeedTranslatorTest`                               |
 | one command's exchange semantics                            | `EngineTest`                                       |
@@ -220,8 +222,6 @@ store's signed-in state goes stale.
 
 ## Known gaps
 
-- Byte layouts are not pinned. Round-trips pass when a layout changes on both sides at
-  once. Golden-byte fixtures would protect wire and journal compatibility.
 - The non-blocking submit on a full queue and the writer's fail-stop path are untested.
 - There are no property tests yet for the
   [ledger's conservation](architecture.md#ledger). The oracle is per-asset conservation
