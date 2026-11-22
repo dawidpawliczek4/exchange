@@ -45,9 +45,9 @@ resource "aws_launch_template" "node" {
 
 resource "aws_autoscaling_group" "node" {
   name                = "exchange-node"
-  min_size            = 2
-  max_size            = 2
-  desired_capacity    = 2
+  min_size            = 4
+  max_size            = 4
+  desired_capacity    = 4
   vpc_zone_identifier = [aws_subnet.private_a.id, aws_subnet.private_b.id]
 
   launch_template {
