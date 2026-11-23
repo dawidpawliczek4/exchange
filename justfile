@@ -1,4 +1,3 @@
-strimzi_version := "1.1.0"
 cluster := "exchange"
 
 default:
@@ -53,33 +52,11 @@ demo:
 # --- Kubernetes (kind + Strimzi) ---------------------------------------------
 
 # Full bootstrap from scratch: kind + Strimzi + Kafka + gateway + matching + monitoring
-up: cluster namespaces postgres strimzi kafka images load apps monitoring
+up: cluster images load deploy monitoring
 
 # Create the kind cluster
 cluster:
     kind create cluster --name {{cluster}}
-
-# Create namespaces used by apps
-namespaces:
-    kubectl apply -f devops/k8s/namespaces.yaml
-
-# Create postgres db
-postgres:
-    kubectl apply -f devops/k8s/namespaces.yaml
-    kubectl apply -f devops/k8s/postgres.yaml
-
-# Install the Strimzi operator (pinned) into the kafka namespace
-strimzi:
-    kubectl apply -f devops/k8s/namespaces.yaml
-    curl -sL https://github.com/strimzi/strimzi-kafka-operator/releases/download/{{strimzi_version}}/strimzi-cluster-operator-{{strimzi_version}}.yaml \
-      | sed 's/namespace: .*/namespace: kafka/' \
-      | kubectl apply -n kafka -f -
-    kubectl wait --for=condition=Available deploy/strimzi-cluster-operator -n kafka --timeout=300s
-
-# Bring up the Kafka cluster
-kafka:
-    kubectl apply -f devops/k8s/kafka.yaml -f devops/k8s/topics.yaml
-    kubectl wait kafka/exchange-kafka -n kafka --for=condition=Ready --timeout=300s
 
 # Build both service images
 images:
@@ -90,16 +67,17 @@ images:
 load:
     kind load docker-image exchange-gateway:dev exchange-matching:dev --name {{cluster}}
 
-# Deploy gateway + matching and wait for them
-apps:
-    kubectl apply -f devops/k8s/namespaces.yaml
-    kubectl apply -f devops/k8s/gateway.yaml -f devops/k8s/matching.yaml
-    kubectl rollout status deploy/gateway -n exchange --timeout=180s
-    kubectl rollout status statefulset/matching -n exchange --timeout=180s
+# Apply an overlay (kind or eks): Strimzi, Kafka, Postgres, gateway, matching
+deploy overlay="kind":
+    kubectl apply -k devops/k8s/overlays/{{overlay}}
+    kubectl wait --for=condition=Available deploy/strimzi-cluster-operator -n kafka --timeout=300s
+    kubectl wait kafka/exchange-kafka -n kafka --for=condition=Ready --timeout=600s
+    kubectl rollout status deploy/gateway -n exchange --timeout=300s
+    kubectl rollout status statefulset/matching -n exchange --timeout=300s
 
 # Deploy Prometheus + Grafana (dashboard ConfigMap generated from devops/grafana/dashboards/)
 monitoring:
-    kubectl apply -f devops/k8s/namespaces.yaml
+    kubectl apply -f devops/k8s/base/namespaces.yaml
     kubectl create configmap grafana-dashboards -n monitoring \
       --from-file=devops/grafana/dashboards/ \
       --dry-run=client -o yaml | kubectl apply -f -

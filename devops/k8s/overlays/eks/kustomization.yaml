@@ -1,0 +1,14 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../strimzi
+  - ../../base
+  - storageclass.yaml
+  - ingress.yaml
+images:
+  - name: exchange-gateway
+    newName: 675006621949.dkr.ecr.eu-central-1.amazonaws.com/exchange/gateway
+    newTag: v1
+  - name: exchange-matching
+    newName: 675006621949.dkr.ecr.eu-central-1.amazonaws.com/exchange/matching
+    newTag: v1

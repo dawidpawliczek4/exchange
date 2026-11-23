@@ -113,12 +113,14 @@ edits it and starts from an empty volume.
 
 ## Kubernetes
 
-The manifests are plain YAML applied by the justfile recipes. They hold three namespaces
-and a Strimzi-managed Kafka with its topics. They also hold the database, the matching
-service with its journal volume, the gateway, Prometheus and Grafana.
+The manifests are a Kustomize base with one overlay per cluster. The base holds three
+namespaces and a Strimzi-managed Kafka with its topics. It also holds the database, the
+matching service with its journal volume and the gateway. The EKS overlay adds a storage
+class, an ingress and the registry image names.
 
-`just strimzi` installs the Strimzi operator, at the version pinned at the top of the
-justfile. The monitoring recipe generates the Grafana dashboard config map from the same
+Both overlays pull the Strimzi operator at a pinned version. `just deploy` applies the
+kind overlay, and `just deploy eks` applies the other. Prometheus and Grafana stay outside
+Kustomize: the monitoring recipe generates the dashboard config map from the same
 dashboard files Compose uses.
 
 ### Local cluster with kind
