@@ -90,6 +90,34 @@ class CommandControllerTest {
     }
 
     @Test
+    fun publishesMarketOrderWithoutPrice() {
+        client
+            .post()
+            .uri("/order")
+            .header("Authorization", "Bearer ${tokenFor(42L)}")
+            .body(PlaceOrderRequest(Side.SELL, 0, true, 5, clientOrderId = 1002))
+            .exchange()
+            .expectStatus()
+            .isAccepted()
+
+        verify(publisher).publish(PlaceOrderCommand(42, 1002, Side.SELL, 0, true, 5))
+    }
+
+    @Test
+    fun rejectsLimitOrderWithoutPrice() {
+        client
+            .post()
+            .uri("/order")
+            .header("Authorization", "Bearer ${tokenFor(42L)}")
+            .body(PlaceOrderRequest(Side.BUY, 0, false, 5))
+            .exchange()
+            .expectStatus()
+            .isBadRequest()
+
+        verifyNoInteractions(publisher)
+    }
+
+    @Test
     fun rejectsInvalidRequest() {
         client
             .post()

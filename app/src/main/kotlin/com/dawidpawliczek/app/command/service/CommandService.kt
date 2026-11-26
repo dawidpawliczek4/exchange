@@ -20,7 +20,8 @@ class CommandService(
         request: PlaceOrderRequest,
     ): PlaceOrderResponse {
         val clientOrderId = request.clientOrderId ?: clientIds.next()
-        if (request.price <= 0 || request.quantity <= 0 || clientOrderId <= 0) {
+        val pricedOrMarket = if (request.market) request.price >= 0 else request.price > 0
+        if (!pricedOrMarket || request.quantity <= 0 || clientOrderId <= 0) {
             throw IllegalArgumentException("Invalid request")
         }
         publisher.publish(
