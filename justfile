@@ -69,11 +69,17 @@ load:
 
 # Apply an overlay (kind or eks): Strimzi, Kafka, Postgres, gateway, matching
 deploy overlay="kind":
+    kubectl apply -f devops/k8s/base/namespaces.yaml
+    kubectl apply -k devops/k8s/strimzi
+    kubectl wait --for=condition=Established crd -l app=strimzi --timeout=60s
     kubectl apply -k devops/k8s/overlays/{{overlay}}
     kubectl wait --for=condition=Available deploy/strimzi-cluster-operator -n kafka --timeout=300s
     kubectl wait kafka/exchange-kafka -n kafka --for=condition=Ready --timeout=600s
+    kubectl wait kafkatopic --all -n kafka --for=condition=Ready --timeout=120s
+    kubectl rollout status statefulset/postgres -n exchange --timeout=300s
     kubectl rollout status deploy/gateway -n exchange --timeout=300s
     kubectl rollout status statefulset/matching -n exchange --timeout=300s
+    {{ if overlay == "eks" { "kubectl wait ingress/exchange -n exchange --for=jsonpath='{.status.loadBalancer.ingress[0].hostname}' --timeout=300s" } else { "" } }}
 
 # Deploy Prometheus + Grafana (dashboard ConfigMap generated from devops/grafana/dashboards/)
 monitoring:
