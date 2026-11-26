@@ -8,9 +8,9 @@ resource "aws_internet_gateway" "main" {
 }
 
 resource "aws_subnet" "public_a" {
-  vpc_id = aws_vpc.main.id
-  cidr_block = "10.0.0.0/20"
-  availability_zone = "eu-central-1a"
+  vpc_id                  = aws_vpc.main.id
+  cidr_block              = "10.0.0.0/20"
+  availability_zone       = "eu-central-1a"
   map_public_ip_on_launch = true
 
   tags = {
@@ -20,9 +20,9 @@ resource "aws_subnet" "public_a" {
 }
 
 resource "aws_subnet" "public_b" {
-  vpc_id = aws_vpc.main.id
-  cidr_block = "10.0.16.0/20"
-  availability_zone = "eu-central-1b"
+  vpc_id                  = aws_vpc.main.id
+  cidr_block              = "10.0.16.0/20"
+  availability_zone       = "eu-central-1b"
   map_public_ip_on_launch = true
 
   tags = {
@@ -51,23 +51,23 @@ resource "aws_route_table_association" "public_b" {
 }
 
 resource "aws_subnet" "private_a" {
-  vpc_id = aws_vpc.main.id
-  cidr_block = "10.0.32.0/20"
+  vpc_id            = aws_vpc.main.id
+  cidr_block        = "10.0.32.0/20"
   availability_zone = "eu-central-1a"
 
   tags = {
-    Name                     = "private-a"
+    Name                              = "private-a"
     "kubernetes.io/role/internal-elb" = "1"
   }
 }
 
 resource "aws_subnet" "private_b" {
-  vpc_id = aws_vpc.main.id
-  cidr_block = "10.0.48.0/20"
+  vpc_id            = aws_vpc.main.id
+  cidr_block        = "10.0.48.0/20"
   availability_zone = "eu-central-1b"
 
   tags = {
-    Name                     = "private-b"
+    Name                              = "private-b"
     "kubernetes.io/role/internal-elb" = "1"
   }
 }
@@ -79,7 +79,7 @@ resource "aws_eip" "nat" {
 resource "aws_nat_gateway" "main" {
   allocation_id = aws_eip.nat.id
   subnet_id     = aws_subnet.public_a.id
-  depends_on = [aws_internet_gateway.main]
+  depends_on    = [aws_internet_gateway.main]
 }
 
 resource "aws_route_table" "private" {
