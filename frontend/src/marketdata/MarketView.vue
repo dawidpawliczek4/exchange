@@ -34,7 +34,8 @@ import {
   type MarketFrame,
 } from './candles'
 
-const WS_URL = `${import.meta.env.VITE_WS_URL ?? 'ws://localhost:8080'}/marketdata/events/stream`
+const WS_BASE = import.meta.env.VITE_WS_URL ?? `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api`
+const WS_URL = `${WS_BASE}/marketdata/events/stream`
 
 const containerEl = useTemplateRef<HTMLDivElement>('containerEl')
 const chart = shallowRef<IChartApi>()
