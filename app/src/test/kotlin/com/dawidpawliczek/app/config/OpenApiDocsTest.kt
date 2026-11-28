@@ -8,6 +8,7 @@ import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.context.annotation.Import
 import org.springframework.test.context.ActiveProfiles
 import org.springframework.test.web.servlet.client.RestTestClient
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -36,6 +37,7 @@ class OpenApiDocsTest {
         assertTrue(docs.contains("/auth/credentials/register"))
         assertTrue(docs.contains("/auth/credentials/login"))
         assertTrue(docs.contains("bearerAuth"))
+        assertFalse(docs.contains("normalizedEmail"))
     }
 
     @Test
