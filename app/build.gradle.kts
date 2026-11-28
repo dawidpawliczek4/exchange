@@ -13,6 +13,7 @@ dependencies {
     implementation(libs.springBootFlyway)
     implementation(libs.flywayCore)
     runtimeOnly(libs.flywayPostgresql)
+    implementation(libs.springdocWebmvcUi)
     implementation(libs.jjwtApi)
     runtimeOnly(libs.jjwtImpl)
     runtimeOnly(libs.jjwtJackson)

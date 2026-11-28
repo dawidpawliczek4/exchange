@@ -2,7 +2,7 @@ spring:
     application:
         name: exchange
     kafka:
-        bootstrap-servers: localhost:9092
+        bootstrap-servers: ${SPRING_KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
         producer:
             key-serializer: org.apache.kafka.common.serialization.StringSerializer
             value-serializer: org.apache.kafka.common.serialization.ByteArraySerializer
@@ -30,7 +30,16 @@ management:
 
 exchange:
     projection:
-        retry-interval-ms: 1000
+        retry-interval-ms: ${EXCHANGE_PROJECTION_RETRY_INTERVAL_MS:1000}
+    api-docs:
+        enabled: ${EXCHANGE_API_DOCS_ENABLED:true}
+
+springdoc:
+    default-produces-media-type: application/json
+    api-docs:
+        enabled: ${exchange.api-docs.enabled}
+    swagger-ui:
+        enabled: ${exchange.api-docs.enabled}
 
 jwt:
     issuer: exchange

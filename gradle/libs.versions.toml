@@ -13,6 +13,7 @@ springDependencyManagement = "1.1.7"
 spotless = "8.7.0"
 kafka = "4.3.1"
 jjwt = "0.13.0"
+springdoc = "3.0.3"
 testcontainers = "2.0.5"
 micrometer = "1.14.4"
 hdrhistogram = "2.2.2"
@@ -58,6 +59,7 @@ jjwtJackson = { module = "io.jsonwebtoken:jjwt-jackson", version.ref = "jjwt" }
 springBootFlyway = { module = "org.springframework.boot:spring-boot-flyway" }
 flywayCore = { module = "org.flywaydb:flyway-core" }
 flywayPostgresql = { module = "org.flywaydb:flyway-database-postgresql" }
+springdocWebmvcUi = { module = "org.springdoc:springdoc-openapi-starter-webmvc-ui", version.ref = "springdoc" }
 
 # Libraries can be bundled together for easier import
 [bundles]

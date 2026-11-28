@@ -33,6 +33,9 @@ local env file. The Gradle dev task starts the same Vite server through Gradle's
 for machines without pnpm. The Gradle frontend build produces a static bundle for CI and
 images.
 
+The gateway serves its OpenAPI description and a Swagger UI at `/swagger-ui.html`. The EKS
+overlay turns both off.
+
 ```bash
 ./gradlew build
 ./gradlew spotlessApply
@@ -51,6 +54,10 @@ before committing.
 | `SPRING_DATASOURCE_USERNAME`            | gateway                 | `exchange`                                  |
 | `SPRING_DATASOURCE_PASSWORD`            | gateway                 | `exchange`                                  |
 | `EXCHANGE_PROJECTION_RETRY_INTERVAL_MS` | gateway                 | 1000                                        |
+| `EXCHANGE_API_DOCS_ENABLED`             | gateway                 | true                                        |
+| `JWT_SECRET`                            | gateway                 | a development key                           |
+| `JWT_ACCESS_TTL_SECONDS`                | gateway                 | 3600                                        |
+| `JWT_REFRESH_TTL_SECONDS`               | gateway                 | 2592000                                     |
 | `BOT_COUNT`                             | crowd                   | 100                                         |
 | `MID_PRICE`                             | crowd                   | 10000                                       |
 | `PRICE_BAND`                            | crowd                   | 100                                         |

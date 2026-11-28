@@ -1,6 +1,7 @@
 package com.dawidpawliczek.app.auth
 
 import org.springframework.beans.factory.annotation.Qualifier
+import org.springframework.beans.factory.annotation.Value
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.http.HttpMethod
@@ -16,6 +17,7 @@ import org.springframework.web.servlet.HandlerExceptionResolver
 class SecurityConfig(
     private val jwtService: JwtService,
     @param:Qualifier("handlerExceptionResolver") private val exceptionResolver: HandlerExceptionResolver,
+    @param:Value("\${exchange.api-docs.enabled}") private val apiDocsEnabled: Boolean,
 ) {
     @Bean
     fun securityFilterChain(http: HttpSecurity): SecurityFilterChain =
@@ -26,6 +28,9 @@ class SecurityConfig(
                 it
                     .requestMatchers("/actuator/**", "/auth/credentials/**", "/auth/session/**", "/marketdata/**")
                     .permitAll()
+                if (apiDocsEnabled) {
+                    it.requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
+                }
                 it.requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                 it.anyRequest().authenticated()
             }.exceptionHandling {

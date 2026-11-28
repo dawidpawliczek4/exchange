@@ -12,3 +12,13 @@ images:
   - name: exchange-matching
     newName: 675006621949.dkr.ecr.eu-central-1.amazonaws.com/exchange/matching
     newTag: v1
+patches:
+  - target:
+      kind: Deployment
+      name: gateway
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: EXCHANGE_API_DOCS_ENABLED
+          value: "false"
