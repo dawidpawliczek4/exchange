@@ -2,26 +2,20 @@
   <main class="flex h-full flex-col bg-[#101014] text-[#d1d4dc]">
     <header class="flex items-center gap-3 px-4 py-2 text-sm">
       <span class="font-semibold">BASE/QUOTE</span>
-      <span
-        class="rounded px-2 py-0.5 text-xs"
-        :class="{
-          'bg-emerald-900 text-emerald-300': status === 'open',
-          'bg-amber-900 text-amber-300': status === 'connecting',
-          'bg-red-900 text-red-300': status === 'closed',
-        }"
-      >
-        {{ status }}
-      </span>
+      <Badge :variant="STATUS_VARIANT[status]">
+        {{ status.toLowerCase() }}
+      </Badge>
       <span class="text-xs text-neutral-500">{{ received }} trades</span>
     </header>
     <section class="mt-6 ml-4 min-h-0 flex-1">
-      <div ref="containerEl" class="h-1/2"></div>
+      <div ref="containerEl" class="h-full"></div>
     </section>
   </main>
 </template>
 
 <script setup lang="ts">
 import { onMounted, onUnmounted, shallowRef, useTemplateRef } from 'vue'
+import { useWebSocket } from '@vueuse/core'
 import { createChart, CandlestickSeries, type IChartApi, type ISeriesApi } from 'lightweight-charts'
 import { http } from '@/shared/http'
 import { safeRequest } from '@/shared/apiError'
@@ -33,24 +27,38 @@ import {
   type CandleHistoryItem,
   type MarketFrame,
 } from './candles'
+import { Badge } from '@/shared/ui/badge'
 
-const WS_BASE = import.meta.env.VITE_WS_URL ?? `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api`
+const WS_BASE =
+  import.meta.env.VITE_WS_URL ??
+  `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api`
 const WS_URL = `${WS_BASE}/marketdata/events/stream`
+
+const STATUS_VARIANT = {
+  CONNECTING: 'default',
+  OPEN: 'success',
+  CLOSED: 'destructive',
+} as const
 
 const containerEl = useTemplateRef<HTMLDivElement>('containerEl')
 const chart = shallowRef<IChartApi>()
 const series = shallowRef<ISeriesApi<'Candlestick'>>()
-const status = shallowRef<'connecting' | 'open' | 'closed'>('connecting')
 const received = shallowRef(0)
 
+const historyRequests = new AbortController()
 let lastBar: Bar | undefined
-let socket: WebSocket | undefined
-let reconnectTimer: number | undefined
-let disposed = false
+
+const { status } = useWebSocket<string>(WS_URL, {
+  autoReconnect: { delay: 2000 },
+  onConnected: loadHistory,
+  onMessage: (_, event) => onFrame(JSON.parse(event.data as string) as MarketFrame),
+})
 
 async function loadHistory() {
-  const result = await safeRequest(http.get<CandleHistoryItem[]>('/marketdata/candles'))
-  if (!result.ok || disposed) return
+  const result = await safeRequest(
+    http.get<CandleHistoryItem[]>('/marketdata/candles', { signal: historyRequests.signal }),
+  )
+  if (!result.ok) return
 
   const bars = result.data.map(toBar)
   series.value?.setData(bars)
@@ -63,20 +71,6 @@ function onFrame(frame: MarketFrame) {
   lastBar = applyTrade(lastBar, frame)
   series.value?.update(lastBar)
   received.value += 1
-}
-
-async function connect() {
-  status.value = 'connecting'
-  await loadHistory()
-  if (disposed) return
-
-  socket = new WebSocket(WS_URL)
-  socket.onopen = () => (status.value = 'open')
-  socket.onmessage = (event) => onFrame(JSON.parse(event.data as string) as MarketFrame)
-  socket.onclose = () => {
-    status.value = 'closed'
-    if (!disposed) reconnectTimer = window.setTimeout(connect, 2000)
-  }
 }
 
 onMounted(() => {
@@ -95,14 +89,10 @@ onMounted(() => {
     borderVisible: false,
     priceFormat: { type: 'price', precision: 0, minMove: 1 },
   })
-
-  connect()
 })
 
 onUnmounted(() => {
-  disposed = true
-  if (reconnectTimer) clearTimeout(reconnectTimer)
-  socket?.close()
+  historyRequests.abort()
   chart.value?.remove()
 })
 </script>

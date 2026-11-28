@@ -2,10 +2,10 @@
   <header class="flex h-12 items-center justify-end gap-2 border-b px-4">
     <UserMenu v-if="auth.isAuthenticated" />
     <template v-else>
-      <Button variant="ghost" size="sm" as-child>
+      <Button variant="ghost" as-child>
         <RouterLink to="/login">Sign in</RouterLink>
       </Button>
-      <Button size="sm" as-child>
+      <Button as-child>
         <RouterLink to="/register">Register</RouterLink>
       </Button>
     </template>
