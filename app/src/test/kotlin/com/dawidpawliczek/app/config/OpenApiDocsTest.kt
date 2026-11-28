@@ -38,6 +38,9 @@ class OpenApiDocsTest {
         assertTrue(docs.contains("/auth/credentials/login"))
         assertTrue(docs.contains("bearerAuth"))
         assertFalse(docs.contains("normalizedEmail"))
+        listOf("command-controller", "account-controller", "candle-controller", "order-book-controller").forEach {
+            assertFalse(docs.contains(it))
+        }
     }
 
     @Test
