@@ -1,16 +1,31 @@
 <template>
-  <main class="flex h-full flex-col bg-[#101014] text-[#d1d4dc]">
-    <header class="flex items-center gap-3 px-4 py-2 text-sm">
-      <span class="font-semibold">BASE/QUOTE</span>
-      <Badge :variant="STATUS_VARIANT[status]">
-        {{ status.toLowerCase() }}
-      </Badge>
-      <span class="text-xs text-neutral-500">{{ received }} trades</span>
-    </header>
-    <section class="mt-6 ml-4 min-h-0 flex-1">
-      <div ref="containerEl" class="h-full"></div>
-    </section>
-  </main>
+  <ResizablePanelGroup direction="horizontal" class="h-full bg-[#101014] text-[#d1d4dc]">
+    <ResizablePanel :default-size="70" :min-size="40">
+      <ResizablePanelGroup direction="vertical">
+        <ResizablePanel :default-size="60" class="flex flex-col">
+          <header class="flex items-center gap-3 px-4 py-2 text-sm">
+            <span class="font-semibold">BASE/QUOTE</span>
+            <Badge :variant="STATUS_VARIANT[status]">
+              {{ status.toLowerCase() }}
+            </Badge>
+            <span class="text-xs text-neutral-500">{{ received }} trades</span>
+          </header>
+          <section class="mt-6 ml-4 min-h-0 flex-1">
+            <div ref="containerEl" class="h-full"></div>
+          </section>
+        </ResizablePanel>
+        <ResizableHandle with-handle />
+        <ResizablePanel :default-size="40" class="flex flex-col">
+          <OrderHistory />
+        </ResizablePanel>
+      </ResizablePanelGroup>
+    </ResizablePanel>
+    <ResizableHandle with-handle />
+    <ResizablePanel :default-size="30" :min-size="20" class="flex text-sm">
+      <section class="w-2/5 border-r p-3">Order book</section>
+      <AccountPanel class="min-w-0 flex-1 overflow-auto" />
+    </ResizablePanel>
+  </ResizablePanelGroup>
 </template>
 
 <script setup lang="ts">
@@ -21,6 +36,9 @@ import { safeRequest } from '@/shared/apiError'
 import { applyTrade, isTrade, toBar, type Bar, type MarketFrame } from './candles'
 import { Badge } from '@/shared/ui/badge'
 import { candles } from '@/shared/generated'
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/shared/ui/resizable'
+import OrderHistory from '@/marketdata/OrderHistory.vue'
+import AccountPanel from '@/marketdata/AccountPanel.vue'
 
 const WS_BASE =
   import.meta.env.VITE_WS_URL ??
@@ -28,9 +46,9 @@ const WS_BASE =
 const WS_URL = `${WS_BASE}/marketdata/events/stream`
 
 const STATUS_VARIANT = {
-  CONNECTING: 'default',
-  OPEN: 'success',
-  CLOSED: 'destructive',
+  CONNECTING: 'muted',
+  OPEN: 'up',
+  CLOSED: 'down',
 } as const
 
 const containerEl = useTemplateRef<HTMLDivElement>('containerEl')

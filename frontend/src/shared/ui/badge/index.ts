@@ -13,9 +13,12 @@ export const badgeVariants = cva(
           'border-transparent bg-secondary text-secondary-foreground [a&]:hover:bg-secondary/90',
         destructive:
           'border-transparent bg-destructive text-white [a&]:hover:bg-destructive/90 focus-visible:ring-destructive/20 dark:focus-visible:ring-destructive/40 dark:bg-destructive/60',
-        success:
-          'border-transparent bg-emerald-900 text-primary-foreground [a&]:hover:bg-emerald-900/90',
         outline: 'text-foreground [a&]:hover:bg-accent [a&]:hover:text-accent-foreground',
+        info: 'border-transparent bg-sky-500/10 text-sky-400',
+        warning: 'border-transparent bg-amber-500/10 text-amber-400',
+        up: 'border-transparent bg-up/10 text-up',
+        down: 'border-transparent bg-down/10 text-down',
+        muted: 'border-transparent bg-white/5 text-fg-muted',
       },
     },
     defaultVariants: {
