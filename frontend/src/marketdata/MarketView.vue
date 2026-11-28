@@ -17,17 +17,10 @@
 import { onMounted, onUnmounted, shallowRef, useTemplateRef } from 'vue'
 import { useWebSocket } from '@vueuse/core'
 import { createChart, CandlestickSeries, type IChartApi, type ISeriesApi } from 'lightweight-charts'
-import { http } from '@/shared/http'
 import { safeRequest } from '@/shared/apiError'
-import {
-  applyTrade,
-  isTrade,
-  toBar,
-  type Bar,
-  type CandleHistoryItem,
-  type MarketFrame,
-} from './candles'
+import { applyTrade, isTrade, toBar, type Bar, type MarketFrame } from './candles'
 import { Badge } from '@/shared/ui/badge'
+import { candles } from '@/shared/generated'
 
 const WS_BASE =
   import.meta.env.VITE_WS_URL ??
@@ -55,9 +48,7 @@ const { status } = useWebSocket<string>(WS_URL, {
 })
 
 async function loadHistory() {
-  const result = await safeRequest(
-    http.get<CandleHistoryItem[]>('/marketdata/candles', { signal: historyRequests.signal }),
-  )
+  const result = await safeRequest(candles({}, { signal: historyRequests.signal }))
   if (!result.ok) return
 
   const bars = result.data.map(toBar)

@@ -1,17 +1,11 @@
 import { describe, expect, it } from 'vitest'
 
-import {
-  applyTrade,
-  isTrade,
-  toBar,
-  type Bar,
-  type CandleHistoryItem,
-  type TradeFrame,
-} from './candles.ts'
+import { applyTrade, isTrade, toBar, type Bar, type TradeFrame } from './candles.ts'
+import type { Candle } from '@/shared/generated/model'
 
 const BUCKET = 1_756_900_000_000
 
-function candle(overrides: Partial<CandleHistoryItem> = {}): CandleHistoryItem {
+function candle(overrides: Partial<Candle> = {}): Candle {
   return {
     bucketStart: BUCKET,
     open: 10_000,

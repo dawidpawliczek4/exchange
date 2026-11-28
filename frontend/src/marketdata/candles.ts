@@ -1,17 +1,7 @@
 import type { UTCTimestamp } from 'lightweight-charts'
+import type { Candle } from '@/shared/generated/model'
 
 export const INTERVAL_MS = 5_000
-
-export interface CandleHistoryItem {
-  bucketStart: number
-  open: number
-  high: number
-  low: number
-  close: number
-  volume: number
-  quoteVolume: number
-  tradeCount: number
-}
 
 export type Side = 'BUY' | 'SELL'
 
@@ -57,7 +47,7 @@ export function isTrade(frame: MarketFrame): frame is TradeFrame {
   return frame.type === 'trade'
 }
 
-export function toBar(candle: CandleHistoryItem): Bar {
+export function toBar(candle: Candle): Bar {
   return {
     time: Math.floor(candle.bucketStart / 1000) as UTCTimestamp,
     open: candle.open,
