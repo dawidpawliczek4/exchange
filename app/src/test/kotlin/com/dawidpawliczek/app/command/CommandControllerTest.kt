@@ -22,6 +22,7 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureRestTestClient
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.context.annotation.Import
+import org.springframework.http.MediaType
 import org.springframework.test.context.ActiveProfiles
 import org.springframework.test.context.bean.override.mockito.MockitoBean
 import org.springframework.test.web.servlet.client.RestTestClient
@@ -113,6 +114,22 @@ class CommandControllerTest {
             .exchange()
             .expectStatus()
             .isBadRequest()
+
+        verifyNoInteractions(publisher)
+    }
+
+    @Test
+    fun rejectsOrderMissingRequiredField() {
+        client
+            .post()
+            .uri("/order")
+            .header("Authorization", "Bearer ${tokenFor(42L)}")
+            .body(mapOf("side" to "BUY", "price" to 100, "quantity" to 1))
+            .exchange()
+            .expectStatus()
+            .isBadRequest()
+            .expectHeader()
+            .contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON)
 
         verifyNoInteractions(publisher)
     }

@@ -8,6 +8,8 @@ import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.context.annotation.Import
 import org.springframework.test.context.ActiveProfiles
 import org.springframework.test.web.servlet.client.RestTestClient
+import tools.jackson.databind.JsonNode
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -42,6 +44,39 @@ class OpenApiDocsTest {
             assertFalse(docs.contains(it))
         }
     }
+
+    @Test
+    fun `api docs - non-nullable fields are required, nullable ones are not`() {
+        val schemas =
+            client
+                .get()
+                .uri("/v3/api-docs")
+                .exchange()
+                .expectStatus()
+                .isOk
+                .expectBody(JsonNode::class.java)
+                .returnResult()
+                .responseBody!!
+                .get("components")
+                .get("schemas")
+
+        assertEquals(
+            setOf("bucketStart", "open", "high", "low", "close", "volume", "quoteVolume", "tradeCount"),
+            required(schemas, "Candle"),
+        )
+        assertEquals(setOf("side", "price", "market", "quantity"), required(schemas, "PlaceOrderRequest"))
+    }
+
+    private fun required(
+        schemas: JsonNode,
+        name: String,
+    ): Set<String> =
+        schemas
+            .get(name)
+            .get("required")
+            .toList()
+            .map { it.asString() }
+            .toSet()
 
     @Test
     fun `swagger ui - served without a token`() {
