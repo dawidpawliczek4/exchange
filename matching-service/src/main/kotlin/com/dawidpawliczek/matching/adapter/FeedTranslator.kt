@@ -27,6 +27,7 @@ import com.dawidpawliczek.engine.fact.Fact
 import com.dawidpawliczek.engine.fact.Matched
 import com.dawidpawliczek.engine.fact.Rejected
 import com.dawidpawliczek.engine.fact.Rested
+import java.nio.ByteBuffer
 import com.dawidpawliczek.engine.fact.BalanceChanged as BalanceChangedFact
 import com.dawidpawliczek.engine.fact.RejectReason as EngineRejectReason
 
@@ -190,4 +191,11 @@ class FeedTranslator(
             EngineRejectReason.DUPLICATE_CLIENT_ORDER_ID -> RejectReason.DUPLICATE_CLIENT_ORDER_ID
             EngineRejectReason.INVALID_ORDER -> RejectReason.INVALID_ORDER
         }
+
+    fun snapshotState(): ByteArray =
+        ByteBuffer
+            .allocate(16)
+            .putLong(marketSeq)
+            .putLong(accountSeq)
+            .array()
 }

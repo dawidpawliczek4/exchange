@@ -8,6 +8,10 @@ public class Ledger {
     // userId -> Wallet
     HashMap<Long, Wallet> walletHashMap = new HashMap<>();
 
+    public HashMap<Long, Wallet> wallets() {
+        return walletHashMap;
+    }
+
     public boolean deposit(long userId, Asset asset, long quantity, TouchedBalances touched) {
         if (quantity > 0 && canAdd(quantity, availableBalanceOf(userId, asset))) {
             Wallet wallet = walletHashMap.computeIfAbsent(userId, _ -> new Wallet());

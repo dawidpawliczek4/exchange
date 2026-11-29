@@ -25,6 +25,11 @@ class KafkaEngineOutput(
         }
     }
 
+    override fun checkpoint(): ByteArray {
+        kafkaProducer.flush()
+        return translator.snapshotState()
+    }
+
     private companion object {
         const val MARKET_KEY = "MARKET"
     }

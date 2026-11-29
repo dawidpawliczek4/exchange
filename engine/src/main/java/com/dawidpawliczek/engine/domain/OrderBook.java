@@ -16,6 +16,14 @@ public final class OrderBook {
 
     private record OpenKey(long userId, long clientOrderId) {}
 
+    public NavigableMap<Long, Deque<Order>> bids() {
+        return bids;
+    }
+
+    public NavigableMap<Long, Deque<Order>> asks() {
+        return asks;
+    }
+
     public boolean isOpen(long userId, long clientOrderId) {
         return open.containsKey(new OpenKey(userId, clientOrderId));
     }

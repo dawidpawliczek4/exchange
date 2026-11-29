@@ -10,6 +10,7 @@ import com.dawidpawliczek.engine.ports.EngineOutput;
 import com.dawidpawliczek.engine.wire.CancelRecord;
 import com.dawidpawliczek.engine.wire.DepositRecord;
 import com.dawidpawliczek.engine.wire.PlaceRecord;
+import com.dawidpawliczek.engine.wire.SnapshotCodec;
 import com.dawidpawliczek.engine.wire.WalCodec;
 import com.dawidpawliczek.engine.wire.WalRecord;
 import java.util.ArrayList;
@@ -17,6 +18,7 @@ import java.util.List;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.LongSupplier;
 
@@ -34,6 +36,8 @@ public final class OrderService {
     private final Thread writerThread;
     private volatile boolean running = true;
     private volatile long sourceWatermark = -1;
+    private volatile boolean shouldCheckpoint = false;
+    private long walRecords = 0;
 
     private record Staged(Job job, WalRecord record) {}
 
@@ -76,11 +80,17 @@ public final class OrderService {
         while (running) {
             try {
                 batch.clear();
-                batch.add(queue.take());
-                queue.drainTo(batch);
+                var first = queue.poll(50, TimeUnit.MILLISECONDS);
+                if (first != null) {
+                    batch.add(first);
+                    queue.drainTo(batch);
+                    processBatch(batch);
+                }
 
-                processBatch(batch);
-
+                if (shouldCheckpoint) {
+                    shouldCheckpoint = false;
+                    checkpoint();
+                }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 break;
@@ -133,6 +143,7 @@ public final class OrderService {
                                     timestamp);
                     };
             commandLog.append(WalCodec.encode(record));
+            walRecords++;
             staged.add(new Staged(job, record));
             maxOffset = job.sourceOffset();
         }
@@ -146,6 +157,23 @@ public final class OrderService {
         }
     }
 
+    private void checkpoint() {
+        try {
+            var outputState = output.checkpoint();
+            var wallets = engine.ledger().wallets();
+            var bids = engine.orderBook().bids();
+            var asks = engine.orderBook().asks();
+            long nextOrderId = counter.get();
+            long watermark = sourceWatermark;
+
+            var encoded = SnapshotCodec.encode(outputState, nextOrderId, watermark, walRecords, wallets, bids, asks);
+            // file write(encoded)
+            // podmien nazwy plikow
+        } catch (Exception e) {
+            // log
+        }
+    }
+
     private void recover() {
         commandLog.replay(payload -> {
             var record = WalCodec.decode(payload);
@@ -153,6 +181,7 @@ public final class OrderService {
                 counter.set(r.order().id() + 1);
             }
             sourceWatermark = Math.max(sourceWatermark, record.sourceOffset());
+            walRecords++;
             output.emit(record.timestamp(), engine.apply(record));
         });
     }

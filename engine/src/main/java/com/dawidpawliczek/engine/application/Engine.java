@@ -29,6 +29,14 @@ public final class Engine {
     private final OrderBook orderBook = new OrderBook();
     private final Ledger ledger = new Ledger();
 
+    public OrderBook orderBook() {
+        return orderBook;
+    }
+
+    public Ledger ledger() {
+        return ledger;
+    }
+
     public List<Fact> apply(WalRecord record) {
         return switch (record) {
             case PlaceRecord r -> applyPlace(r.order());

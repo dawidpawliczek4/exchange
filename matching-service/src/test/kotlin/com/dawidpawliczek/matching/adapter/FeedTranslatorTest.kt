@@ -28,6 +28,7 @@ import com.dawidpawliczek.engine.fact.Rested
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import java.nio.ByteBuffer
 import com.dawidpawliczek.engine.fact.BalanceChanged as BalanceChangedFact
 import com.dawidpawliczek.engine.fact.RejectReason as EngineRejectReason
 
@@ -222,5 +223,17 @@ class FeedTranslatorTest {
             ),
             translated.account.drop(3),
         )
+    }
+
+    @Test
+    fun snapshotStateHoldsBothSequenceNumbers() {
+        val translator = FeedTranslator(0, 0)
+        translator.translate(ts, listOf(Matched(1, 7, 11, 3, 9, 42, Side.BUY, 100, 5)))
+
+        val state = ByteBuffer.wrap(translator.snapshotState())
+
+        assertEquals(16, state.remaining())
+        assertEquals(1L, state.getLong())
+        assertEquals(2L, state.getLong())
     }
 }
