@@ -2,7 +2,6 @@ package com.dawidpawliczek.engine.wire;
 
 import com.dawidpawliczek.contracts.Asset;
 import com.dawidpawliczek.contracts.Side;
-import com.dawidpawliczek.engine.domain.Order;
 import java.nio.ByteBuffer;
 
 public final class WalCodec {
@@ -10,20 +9,29 @@ public final class WalCodec {
     private WalCodec() {}
 
     // cancel  (tag 0, 33B): [1B tag][8B sourceOffset][8B timestamp][8B clientOrderId][8B userId]
-    // place   (tag 1, 59B): [1B tag][8B sourceOffset][8B timestamp][8B id][8B userId][8B clientOrderId][1B side][8B
-    // price][1B market][8B quantity]
+    // place   (tag 1, 51B): [1B tag][8B sourceOffset][8B timestamp][8B userId][8B clientOrderId][1B side][8B price][1B
+    // market][8B quantity]
     // deposit (tag 2, 42B): [1B tag][8B sourceOffset][8B timestamp][8B userId][8B clientDepositId][1B asset][8B
     // quantity]
     private static final byte TAG_CANCEL = 0;
     private static final byte TAG_PLACE = 1;
     private static final byte TAG_DEPOSIT = 2;
     private static final int CANCEL_SIZE = 1 + 8 + 8 + 8 + 8;
-    private static final int PLACE_SIZE = 1 + 8 + 8 + 8 + 8 + 8 + 1 + 8 + 1 + 8;
+    private static final int PLACE_SIZE = 1 + 8 + 8 + 8 + 8 + 1 + 8 + 1 + 8;
     private static final int DEPOSIT_SIZE = 1 + 8 + 8 + 8 + 8 + 1 + 8;
 
     public static byte[] encode(WalRecord record) {
         return switch (record) {
-            case PlaceRecord r -> encode(r.order(), r.sourceOffset(), r.timestamp());
+            case PlaceRecord r ->
+                encodePlace(
+                        r.userId(),
+                        r.clientOrderId(),
+                        r.side(),
+                        r.price(),
+                        r.market(),
+                        r.quantity(),
+                        r.sourceOffset(),
+                        r.timestamp());
             case CancelRecord r -> encodeCancel(r.clientOrderId(), r.userId(), r.sourceOffset(), r.timestamp());
             case DepositRecord r ->
                 encodeDeposit(
@@ -31,18 +39,25 @@ public final class WalCodec {
         };
     }
 
-    public static byte[] encode(Order o, long sourceOffset, long timestamp) {
+    public static byte[] encodePlace(
+            long userId,
+            long clientOrderId,
+            Side side,
+            long price,
+            boolean market,
+            long quantity,
+            long sourceOffset,
+            long timestamp) {
         ByteBuffer b = ByteBuffer.allocate(PLACE_SIZE);
         b.put(TAG_PLACE);
         b.putLong(sourceOffset);
         b.putLong(timestamp);
-        b.putLong(o.id());
-        b.putLong(o.userId());
-        b.putLong(o.clientOrderId());
-        b.put((byte) (o.side() == Side.SELL ? 0 : 1));
-        b.putLong(o.price());
-        b.put((byte) (o.isMarket() ? 1 : 0));
-        b.putLong(o.quantity());
+        b.putLong(userId);
+        b.putLong(clientOrderId);
+        b.put((byte) (side == Side.SELL ? 0 : 1));
+        b.putLong(price);
+        b.put((byte) (market ? 1 : 0));
+        b.putLong(quantity);
         return b.array();
     }
 
@@ -79,15 +94,13 @@ public final class WalCodec {
         long timestamp = b.getLong();
         return switch (tag) {
             case TAG_PLACE -> {
-                long id = b.getLong();
                 long userId = b.getLong();
                 long clientOrderId = b.getLong();
                 Side side = b.get() == 0 ? Side.SELL : Side.BUY;
                 long price = b.getLong();
                 boolean market = b.get() == 1;
                 long quantity = b.getLong();
-                yield new PlaceRecord(
-                        new Order(id, userId, clientOrderId, side, price, market, quantity), sourceOffset, timestamp);
+                yield new PlaceRecord(userId, clientOrderId, side, price, market, quantity, sourceOffset, timestamp);
             }
             case TAG_CANCEL -> {
                 long clientOrderId = b.getLong();

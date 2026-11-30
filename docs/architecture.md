@@ -170,13 +170,14 @@ after every command. No amount goes negative.
 
 The engine is a pure function of WAL records
 ([ADR-0013](adr/0013-engine-core-is-a-pure-function-of-wal-records.md)). It owns the book
-and the ledger and turns one record into the facts it produces. It has no threads, no
-I/O, no clock and no sequence numbers. The record carries the timestamp and, for a place,
-the order id. Live processing and recovery feed it the same records, so they cannot
-diverge. A rejected place never reaches the book.
+the ledger and the order-id counter, and turns one record into the facts it produces. It
+has no threads, no I/O, no clock and no sequence numbers. The record carries the
+timestamp. An order gets its id when its funds are reserved, so a rejected place consumes
+no id and never reaches the book. Live processing and recovery feed it the same records,
+so they cannot diverge.
 
 The order service is the shell around the engine. It owns a bounded queue, one writer
-thread, the WAL, the source-offset watermark and the order-id counter. A caller's future
+thread, the WAL and the source-offset watermark. A caller's future
 completes once its command is durable and applied, and carries no result. Facts leave
 only through the output port. A full queue blocks the submitter, so the matching service
 stops polling until the writer catches up.
@@ -184,8 +185,8 @@ stops polling until the writer catches up.
 For each batch, the writer:
 
 1. completes at once every command whose source offset is at or below the watermark;
-2. assigns order ids and one timestamp per command, then appends every command to the WAL,
-   rejected places included ([ADR-0005](adr/0005-nsf-verdict-at-apply.md));
+2. samples one timestamp per command, then appends every command to the WAL, rejected
+   places included ([ADR-0005](adr/0005-nsf-verdict-at-apply.md));
 3. syncs the WAL once for the whole batch and advances the watermark;
 4. applies each command through the engine, emits its facts in one call and completes its
    future.
@@ -212,7 +213,7 @@ The first byte is the record kind.
 | Record  | Tag | Size | Layout                                                                                                              |
 |---------|-----|------|---------------------------------------------------------------------------------------------------------------------|
 | cancel  | 0   | 33B  | `[1B tag][8B sourceOffset][8B timestamp][8B clientOrderId][8B userId]`                                              |
-| place   | 1   | 59B  | `[1B tag][8B sourceOffset][8B timestamp][8B id][8B userId][8B clientOrderId][1B side][8B price][1B market][8B qty]` |
+| place   | 1   | 51B  | `[1B tag][8B sourceOffset][8B timestamp][8B userId][8B clientOrderId][1B side][8B price][1B market][8B qty]`        |
 | deposit | 2   | 42B  | `[1B tag][8B sourceOffset][8B timestamp][8B userId][8B clientDepositId][1B asset][8B quantity]`                     |
 
 Every record carries the Kafka offset of its command and the timestamp the writer sampled

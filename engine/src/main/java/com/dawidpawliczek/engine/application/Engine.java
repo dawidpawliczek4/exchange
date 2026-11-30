@@ -28,6 +28,7 @@ public final class Engine {
 
     private final OrderBook orderBook = new OrderBook();
     private final Ledger ledger = new Ledger();
+    private long nextOrderId = 0;
 
     public OrderBook orderBook() {
         return orderBook;
@@ -37,34 +38,46 @@ public final class Engine {
         return ledger;
     }
 
+    public long nextOrderId() {
+        return nextOrderId;
+    }
+
     public List<Fact> apply(WalRecord record) {
         return switch (record) {
-            case PlaceRecord r -> applyPlace(r.order());
+            case PlaceRecord r -> applyPlace(r);
             case CancelRecord r -> applyCancel(r.clientOrderId(), r.userId());
             case DepositRecord r -> applyDeposit(r.userId(), r.clientDepositId(), r.asset(), r.quantity());
         };
     }
 
-    private List<Fact> applyPlace(Order order) {
-        if (isInvalid(order)) {
-            return rejected(order, RejectReason.INVALID_ORDER);
+    private List<Fact> applyPlace(PlaceRecord place) {
+        if (isInvalid(place)) {
+            return rejected(place, RejectReason.INVALID_ORDER);
         }
-        if (orderBook.isOpen(order.userId(), order.clientOrderId())) {
-            return rejected(order, RejectReason.DUPLICATE_CLIENT_ORDER_ID);
+        if (orderBook.isOpen(place.userId(), place.clientOrderId())) {
+            return rejected(place, RejectReason.DUPLICATE_CLIENT_ORDER_ID);
         }
         var touched = new TouchedBalances();
         boolean reserved;
-        if (order.side() == Side.BUY) {
-            long cost = order.isMarket()
-                    ? orderBook.calculateMarketOrderValue(order.quantity())
-                    : order.price() * order.quantity();
-            reserved = cost >= 0 && ledger.reserveCash(order.userId(), cost, touched);
+        if (place.side() == Side.BUY) {
+            long cost = place.market()
+                    ? orderBook.calculateMarketOrderValue(place.quantity())
+                    : place.price() * place.quantity();
+            reserved = cost >= 0 && ledger.reserveCash(place.userId(), cost, touched);
         } else {
-            reserved = ledger.reserveAsset(order.userId(), order.quantity(), touched);
+            reserved = ledger.reserveAsset(place.userId(), place.quantity(), touched);
         }
         if (!reserved) {
-            return rejected(order, RejectReason.NSF);
+            return rejected(place, RejectReason.NSF);
         }
+        var order = new Order(
+                nextOrderId++,
+                place.userId(),
+                place.clientOrderId(),
+                place.side(),
+                place.price(),
+                place.market(),
+                place.quantity());
         List<Fact> facts = new ArrayList<>();
         facts.add(new Accepted(
                 order.id(),
@@ -138,14 +151,14 @@ public final class Engine {
         return facts;
     }
 
-    private List<Fact> rejected(Order order, RejectReason reason) {
-        return List.of(new Rejected(order.userId(), order.clientOrderId(), reason));
+    private List<Fact> rejected(PlaceRecord place, RejectReason reason) {
+        return List.of(new Rejected(place.userId(), place.clientOrderId(), reason));
     }
 
-    private static boolean isInvalid(Order order) {
-        if (order.quantity() <= 0) return true;
-        if (order.isMarket()) return false;
-        return order.price() <= 0 || limitCost(order.price(), order.quantity()) < 0;
+    private static boolean isInvalid(PlaceRecord place) {
+        if (place.quantity() <= 0) return true;
+        if (place.market()) return false;
+        return place.price() <= 0 || limitCost(place.price(), place.quantity()) < 0;
     }
 
     private static long limitCost(long price, long quantity) {

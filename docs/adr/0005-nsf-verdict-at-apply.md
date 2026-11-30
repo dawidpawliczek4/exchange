@@ -35,7 +35,7 @@ any escaping exception as engine failure.
 
 ## Consequences
 
-- The WAL is a faithful log of *attempts*; rejected places consume WAL records and
+- The WAL is a faithful log of *attempts*; rejected places consume WAL records but no
   order ids. Both are deterministic, so replay equivalence holds.
 - Accept/reject rules are now part of the WAL format: changing them (new checks,
   different boundaries) changes what replay reconstructs — an incompatible format

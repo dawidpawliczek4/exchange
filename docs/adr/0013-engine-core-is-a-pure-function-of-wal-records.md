@@ -30,7 +30,7 @@ The next steps need the exchange on its own:
 - It owns `OrderBook` and `Ledger` and exposes one method,
   `List<Fact> apply(WalRecord record)`.
 - It has no threads, no I/O, no clock and no `seq`. The record already carries the
-  command's timestamp and, for a place, the order id.
+  command's timestamp.
 
 **Its input is the WAL record, not the command.**
 - The live path builds the record, appends `WalCodec.encode(record)`, syncs, and only then
@@ -46,10 +46,9 @@ The next steps need the exchange on its own:
 
 - Tests can drive the exchange directly (`EngineTest`), without a thread or a log.
   Moving the pure scenarios out of `OrderServiceTest` is a follow-up.
-- The order-id counter still lives in the shell and is restored from the journal on
-  recovery. Moving it into `Engine`, so that a snapshot is book + ledger + counter, is
-  planned together with the checkpoint format. It also drops the id from the place record
-  (59B → 51B), which needs one journal wipe.
+- The order-id counter lives in `Engine`, so a snapshot is book + ledger + counter, and
+  replay rebuilds it without reading ids from the journal. An order gets its id once its
+  funds are reserved, and the place record carries none (51B).
 - The apply path is moved verbatim, and its internal clean-ups are separate steps:
   - a `verdict(order)` function;
   - buyer/seller derived on `Matched`;

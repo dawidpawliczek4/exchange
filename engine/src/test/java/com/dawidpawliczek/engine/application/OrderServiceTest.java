@@ -124,12 +124,12 @@ class OrderServiceTest {
                                     new BalanceChanged(42, Asset.QUOTE, 1000, 0)),
                             List.of(new Rejected(55, 1, RejectReason.NSF)),
                             List.of(
-                                    new Accepted(1, 7, 1, Side.SELL, 100, false, 5),
-                                    new Rested(1, 7, 1, Side.SELL, 100, 5),
+                                    new Accepted(0, 7, 1, Side.SELL, 100, false, 5),
+                                    new Rested(0, 7, 1, Side.SELL, 100, 5),
                                     new BalanceChanged(7, Asset.BASE, SEED - 5, 5)),
                             List.of(
-                                    new Accepted(2, 9, 1, Side.BUY, 100, false, 5),
-                                    new Matched(1, 7, 1, 2, 9, 1, Side.BUY, 100, 5),
+                                    new Accepted(1, 9, 1, Side.BUY, 100, false, 5),
+                                    new Matched(0, 7, 1, 1, 9, 1, Side.BUY, 100, 5),
                                     new BalanceChanged(9, Asset.QUOTE, SEED - 500, 0),
                                     new BalanceChanged(9, Asset.BASE, SEED + 5, 0),
                                     new BalanceChanged(7, Asset.QUOTE, SEED + 500, 0),

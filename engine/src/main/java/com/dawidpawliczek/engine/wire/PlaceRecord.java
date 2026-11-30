@@ -1,5 +1,14 @@
 package com.dawidpawliczek.engine.wire;
 
-import com.dawidpawliczek.engine.domain.Order;
+import com.dawidpawliczek.contracts.Side;
 
-public record PlaceRecord(Order order, long sourceOffset, long timestamp) implements WalRecord {}
+public record PlaceRecord(
+        long userId,
+        long clientOrderId,
+        Side side,
+        long price,
+        boolean market,
+        long quantity,
+        long sourceOffset,
+        long timestamp)
+        implements WalRecord {}

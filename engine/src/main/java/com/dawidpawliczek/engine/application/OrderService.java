@@ -4,7 +4,6 @@ import com.dawidpawliczek.contracts.command.CancelOrderCommand;
 import com.dawidpawliczek.contracts.command.Command;
 import com.dawidpawliczek.contracts.command.DepositCommand;
 import com.dawidpawliczek.contracts.command.PlaceOrderCommand;
-import com.dawidpawliczek.engine.domain.Order;
 import com.dawidpawliczek.engine.ports.CommandLog;
 import com.dawidpawliczek.engine.ports.EngineOutput;
 import com.dawidpawliczek.engine.wire.CancelRecord;
@@ -19,7 +18,6 @@ import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.LongSupplier;
 
 record Job(Command cmd, long sourceOffset, CompletableFuture<Void> result) {}
@@ -27,7 +25,6 @@ record Job(Command cmd, long sourceOffset, CompletableFuture<Void> result) {}
 public final class OrderService {
 
     private final Engine engine = new Engine();
-    private final AtomicLong counter = new AtomicLong(0);
     private final CommandLog commandLog;
     private final EngineOutput output;
     private final LongSupplier clock;
@@ -123,14 +120,12 @@ public final class OrderService {
                             new CancelRecord(c.clientOrderId(), c.userId(), job.sourceOffset(), timestamp);
                         case PlaceOrderCommand c ->
                             new PlaceRecord(
-                                    new Order(
-                                            counter.getAndIncrement(),
-                                            c.userId(),
-                                            c.clientOrderId(),
-                                            c.side(),
-                                            c.price(),
-                                            c.market(),
-                                            c.quantity()),
+                                    c.userId(),
+                                    c.clientOrderId(),
+                                    c.side(),
+                                    c.price(),
+                                    c.market(),
+                                    c.quantity(),
                                     job.sourceOffset(),
                                     timestamp);
                         case DepositCommand c ->
@@ -163,7 +158,7 @@ public final class OrderService {
             var wallets = engine.ledger().wallets();
             var bids = engine.orderBook().bids();
             var asks = engine.orderBook().asks();
-            long nextOrderId = counter.get();
+            long nextOrderId = engine.nextOrderId();
             long watermark = sourceWatermark;
 
             var encoded = SnapshotCodec.encode(outputState, nextOrderId, watermark, walRecords, wallets, bids, asks);
@@ -177,9 +172,6 @@ public final class OrderService {
     private void recover() {
         commandLog.replay(payload -> {
             var record = WalCodec.decode(payload);
-            if (record instanceof PlaceRecord r) {
-                counter.set(r.order().id() + 1);
-            }
             sourceWatermark = Math.max(sourceWatermark, record.sourceOffset());
             walRecords++;
             output.emit(record.timestamp(), engine.apply(record));

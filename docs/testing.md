@@ -24,7 +24,7 @@ Codec tests assert round-trips plus a loud failure on an unknown type byte. Layo
 pin every type to fixed bytes, with one fixture per value of each one-byte field. Each
 field holds a distinct byte pattern, so a swapped or shifted field fails. The book and the
 ledger have no clock and no sequence numbers, so their tests assert whole fact lists by
-equality. Explicit order ids make the expected list exact.
+equality. Order ids count accepted orders from zero, so the expected list is exact.
 
 The ledger tests cover the deposit boundaries and the reservation mechanics in isolation.
 A zero, negative or overflowing deposit is refused and leaves the balance untouched. A
@@ -35,7 +35,7 @@ and so does one that drives an amount below zero. Each touched balance is report
 in first-touch order.
 
 The engine tests hold the exchange's scenarios and drive the pure core directly, with no
-thread and no WAL. Each test applies records with explicit order ids and client order ids.
+thread and no WAL. Each test applies records with explicit client order ids.
 It asserts the command's whole fact list, balance changes included. Balances are never
 read from the ledger: a balance assertion is the published balance change. Every balance
 check therefore also checks what the engine publishes. These tests are the base the DST
@@ -53,8 +53,8 @@ nothing else, and no group has shared setup. Every test seeds and places its own
 
 ### Engine service
 
-The order service tests cover only what the shell adds: order ids, batching, the offset
-watermark and recovery. They run the real writer thread against a recording WAL and a
+The order service tests cover only what the shell adds: batching, the offset watermark
+and recovery. They run the real writer thread against a recording WAL and a
 recording output. Futures carry no result, so every assertion reads the emitted facts,
 the channel production uses. Sequence numbers, feed watermarks and the fact-to-event
 mapping belong to the matching service

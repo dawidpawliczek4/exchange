@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import com.dawidpawliczek.contracts.Asset;
 import com.dawidpawliczek.contracts.Side;
-import com.dawidpawliczek.engine.domain.Order;
 import com.dawidpawliczek.engine.fact.Accepted;
 import com.dawidpawliczek.engine.fact.BalanceChanged;
 import com.dawidpawliczek.engine.fact.CancelFailed;
@@ -37,20 +36,20 @@ class EngineTest {
     }
 
     private static PlaceRecord place(
-            long orderId, long userId, long clientOrderId, Side side, long price, boolean market, long quantity) {
-        return new PlaceRecord(new Order(orderId, userId, clientOrderId, side, price, market, quantity), 0, 0);
+            long userId, long clientOrderId, Side side, long price, boolean market, long quantity) {
+        return new PlaceRecord(userId, clientOrderId, side, price, market, quantity, 0, 0);
     }
 
-    private static PlaceRecord buy(long orderId, long userId, long clientOrderId, long price, long quantity) {
-        return place(orderId, userId, clientOrderId, Side.BUY, price, false, quantity);
+    private static PlaceRecord buy(long userId, long clientOrderId, long price, long quantity) {
+        return place(userId, clientOrderId, Side.BUY, price, false, quantity);
     }
 
-    private static PlaceRecord sell(long orderId, long userId, long clientOrderId, long price, long quantity) {
-        return place(orderId, userId, clientOrderId, Side.SELL, price, false, quantity);
+    private static PlaceRecord sell(long userId, long clientOrderId, long price, long quantity) {
+        return place(userId, clientOrderId, Side.SELL, price, false, quantity);
     }
 
-    private static PlaceRecord market(long orderId, long userId, long clientOrderId, Side side, long quantity) {
-        return place(orderId, userId, clientOrderId, side, 0, true, quantity);
+    private static PlaceRecord market(long userId, long clientOrderId, Side side, long quantity) {
+        return place(userId, clientOrderId, side, 0, true, quantity);
     }
 
     private static CancelRecord cancel(long userId, long clientOrderId) {
@@ -91,11 +90,11 @@ class EngineTest {
             seed(7);
 
             var invalid = List.of(
-                    place(0, 7, 1, Side.BUY, 100, false, 0),
-                    place(1, 7, 2, Side.SELL, 100, false, -3),
-                    place(2, 7, 3, Side.BUY, 0, false, 5),
-                    place(3, 7, 4, Side.BUY, Long.MAX_VALUE / 2, false, 3),
-                    place(4, 7, 5, Side.SELL, 0, true, 0));
+                    place(7, 1, Side.BUY, 100, false, 0),
+                    place(7, 2, Side.SELL, 100, false, -3),
+                    place(7, 3, Side.BUY, 0, false, 5),
+                    place(7, 4, Side.BUY, Long.MAX_VALUE / 2, false, 3),
+                    place(7, 5, Side.SELL, 0, true, 0));
 
             assertEquals(
                     List.of(
@@ -110,15 +109,38 @@ class EngineTest {
         @Test
         void invalidIsCheckedBeforeDuplicate() {
             seed(9);
-            engine.apply(buy(0, 9, 1, 100, 5));
+            engine.apply(buy(9, 1, 100, 5));
 
-            assertEquals(List.of(new Rejected(9, 1, RejectReason.INVALID_ORDER)), engine.apply(buy(1, 9, 1, 100, 0)));
+            assertEquals(List.of(new Rejected(9, 1, RejectReason.INVALID_ORDER)), engine.apply(buy(9, 1, 100, 0)));
         }
 
         @Test
         void nsfAndFailedCancelsReportNoBalance() {
-            assertEquals(List.of(new Rejected(5, 77, RejectReason.NSF)), engine.apply(buy(0, 5, 77, 100, 5)));
+            assertEquals(List.of(new Rejected(5, 77, RejectReason.NSF)), engine.apply(buy(5, 77, 100, 5)));
             assertEquals(List.of(new CancelFailed(5, 77)), engine.apply(cancel(5, 77)));
+        }
+
+        @Test
+        void rejectedPlacesDoNotConsumeOrderIds() {
+            seed(9);
+            engine.apply(buy(9, 1, 100, 0));
+            engine.apply(buy(5, 1, 100, 5));
+
+            assertEquals(
+                    List.of(
+                            new Accepted(0, 9, 1, Side.BUY, 100, false, 5),
+                            new Rested(0, 9, 1, Side.BUY, 100, 5),
+                            new BalanceChanged(9, Asset.QUOTE, SEED - 500, 500)),
+                    engine.apply(buy(9, 1, 100, 5)));
+
+            engine.apply(buy(9, 1, 100, 5));
+
+            assertEquals(
+                    List.of(
+                            new Accepted(1, 9, 2, Side.BUY, 100, false, 5),
+                            new Rested(1, 9, 2, Side.BUY, 100, 5),
+                            new BalanceChanged(9, Asset.QUOTE, SEED - 1000, 1000)),
+                    engine.apply(buy(9, 2, 100, 5)));
         }
     }
 
@@ -128,42 +150,42 @@ class EngineTest {
         @Test
         void duplicateOpenIdIsRejectedWithoutReserving() {
             seed(7, 9);
-            engine.apply(buy(0, 9, 1, 100, 5));
+            engine.apply(buy(9, 1, 100, 5));
 
             assertEquals(
                     List.of(new Rejected(9, 1, RejectReason.DUPLICATE_CLIENT_ORDER_ID)),
-                    engine.apply(buy(1, 9, 1, 100, 5)));
+                    engine.apply(buy(9, 1, 100, 5)));
             assertEquals(
                     List.of(
-                            new Accepted(2, 7, 1, Side.SELL, 100, false, 10),
-                            new Matched(0, 9, 1, 2, 7, 1, Side.SELL, 100, 5),
-                            new Rested(2, 7, 1, Side.SELL, 100, 5),
+                            new Accepted(1, 7, 1, Side.SELL, 100, false, 10),
+                            new Matched(0, 9, 1, 1, 7, 1, Side.SELL, 100, 5),
+                            new Rested(1, 7, 1, Side.SELL, 100, 5),
                             new BalanceChanged(7, Asset.BASE, SEED - 10, 5),
                             new BalanceChanged(9, Asset.BASE, SEED + 5, 0),
                             new BalanceChanged(9, Asset.QUOTE, SEED - 500, 0),
                             new BalanceChanged(7, Asset.QUOTE, SEED + 500, 0)),
-                    engine.apply(sell(2, 7, 1, 100, 10)));
+                    engine.apply(sell(7, 1, 100, 10)));
         }
 
         @Test
         void sameIdFromAnotherUserIsAccepted() {
             seed(7, 9);
-            engine.apply(buy(0, 7, 1, 100, 5));
+            engine.apply(buy(7, 1, 100, 5));
 
             assertEquals(
                     List.of(
                             new Accepted(1, 9, 1, Side.BUY, 100, false, 5),
                             new Rested(1, 9, 1, Side.BUY, 100, 5),
                             new BalanceChanged(9, Asset.QUOTE, SEED - 500, 500)),
-                    engine.apply(buy(1, 9, 1, 100, 5)));
+                    engine.apply(buy(9, 1, 100, 5)));
         }
 
         @Test
         void idIsReusableOnceTheOrderIsNoLongerOpen() {
             seed(7, 9);
-            engine.apply(sell(0, 7, 1, 100, 5));
-            engine.apply(buy(1, 9, 1, 100, 5));
-            engine.apply(sell(2, 7, 1, 100, 5));
+            engine.apply(sell(7, 1, 100, 5));
+            engine.apply(buy(9, 1, 100, 5));
+            engine.apply(sell(7, 1, 100, 5));
             engine.apply(cancel(7, 1));
 
             assertEquals(
@@ -171,7 +193,7 @@ class EngineTest {
                             new Accepted(3, 7, 1, Side.SELL, 100, false, 5),
                             new Rested(3, 7, 1, Side.SELL, 100, 5),
                             new BalanceChanged(7, Asset.BASE, SEED - 10, 5)),
-                    engine.apply(sell(3, 7, 1, 100, 5)));
+                    engine.apply(sell(7, 1, 100, 5)));
         }
     }
 
@@ -181,7 +203,7 @@ class EngineTest {
         @Test
         void takerBuyIsAcceptedMatchedAndSettled() {
             seed(7, 9);
-            engine.apply(sell(0, 7, 1, 100, 5));
+            engine.apply(sell(7, 1, 100, 5));
 
             assertEquals(
                     List.of(
@@ -191,13 +213,13 @@ class EngineTest {
                             new BalanceChanged(9, Asset.BASE, SEED + 5, 0),
                             new BalanceChanged(7, Asset.QUOTE, SEED + 500, 0),
                             new BalanceChanged(7, Asset.BASE, SEED - 5, 0)),
-                    engine.apply(buy(1, 9, 1, 100, 5)));
+                    engine.apply(buy(9, 1, 100, 5)));
         }
 
         @Test
         void priceImprovementRefundsTheTakerBuyer() {
             seed(7, 9);
-            engine.apply(sell(0, 7, 1, 100, 5));
+            engine.apply(sell(7, 1, 100, 5));
 
             assertEquals(
                     List.of(
@@ -207,13 +229,13 @@ class EngineTest {
                             new BalanceChanged(9, Asset.BASE, SEED + 5, 0),
                             new BalanceChanged(7, Asset.QUOTE, SEED + 500, 0),
                             new BalanceChanged(7, Asset.BASE, SEED - 5, 0)),
-                    engine.apply(buy(1, 9, 1, 105, 5)));
+                    engine.apply(buy(9, 1, 105, 5)));
         }
 
         @Test
         void partialFillRestsTheRemainderAfterItsMatches() {
             seed(7, 9);
-            engine.apply(sell(0, 7, 1, 100, 5));
+            engine.apply(sell(7, 1, 100, 5));
 
             assertEquals(
                     List.of(
@@ -224,7 +246,7 @@ class EngineTest {
                             new BalanceChanged(9, Asset.BASE, SEED + 5, 0),
                             new BalanceChanged(7, Asset.QUOTE, SEED + 500, 0),
                             new BalanceChanged(7, Asset.BASE, SEED - 5, 0)),
-                    engine.apply(buy(1, 9, 1, 100, 8)));
+                    engine.apply(buy(9, 1, 100, 8)));
         }
 
         @Test
@@ -236,13 +258,13 @@ class EngineTest {
                             new Accepted(0, 9, 1, Side.BUY, 100, false, 5),
                             new Rested(0, 9, 1, Side.BUY, 100, 5),
                             new BalanceChanged(9, Asset.QUOTE, SEED - 500, 500)),
-                    engine.apply(buy(0, 9, 1, 100, 5)));
+                    engine.apply(buy(9, 1, 100, 5)));
         }
 
         @Test
         void selfTradeReportsBothBalancesOfOneUser() {
             seed(7);
-            engine.apply(sell(0, 7, 1, 100, 5));
+            engine.apply(sell(7, 1, 100, 5));
 
             assertEquals(
                     List.of(
@@ -250,7 +272,7 @@ class EngineTest {
                             new Matched(0, 7, 1, 1, 7, 2, Side.BUY, 100, 5),
                             new BalanceChanged(7, Asset.QUOTE, SEED, 0),
                             new BalanceChanged(7, Asset.BASE, SEED, 0)),
-                    engine.apply(buy(1, 7, 2, 100, 5)));
+                    engine.apply(buy(7, 2, 100, 5)));
         }
     }
 
@@ -260,7 +282,7 @@ class EngineTest {
         @Test
         void sellMatchesThenExpiresAndReleasesTheRemainder() {
             seed(7, 9);
-            engine.apply(buy(0, 9, 1, 100, 5));
+            engine.apply(buy(9, 1, 100, 5));
 
             assertEquals(
                     List.of(
@@ -271,14 +293,14 @@ class EngineTest {
                             new BalanceChanged(9, Asset.BASE, SEED + 5, 0),
                             new BalanceChanged(9, Asset.QUOTE, SEED - 500, 0),
                             new BalanceChanged(7, Asset.QUOTE, SEED + 500, 0)),
-                    engine.apply(market(1, 7, 1, Side.SELL, 8)));
+                    engine.apply(market(7, 1, Side.SELL, 8)));
         }
 
         @Test
         void buyReservesExactBookCost() {
             seed(7, 8, 9);
-            engine.apply(sell(0, 7, 1, 100, 5));
-            engine.apply(sell(1, 8, 1, 101, 5));
+            engine.apply(sell(7, 1, 100, 5));
+            engine.apply(sell(8, 1, 101, 5));
 
             assertEquals(
                     List.of(
@@ -291,14 +313,14 @@ class EngineTest {
                             new BalanceChanged(7, Asset.BASE, SEED - 5, 0),
                             new BalanceChanged(8, Asset.QUOTE, SEED + 303, 0),
                             new BalanceChanged(8, Asset.BASE, SEED - 5, 2)),
-                    engine.apply(market(2, 9, 1, Side.BUY, 8)));
+                    engine.apply(market(9, 1, Side.BUY, 8)));
         }
 
         @Test
         void buyIntoEmptyAsksByAWalletlessUserExpiresWhole() {
             assertEquals(
                     List.of(new Accepted(0, 5, 1, Side.BUY, 0, true, 8), new Expired(0, 5, 1, Side.BUY, 8)),
-                    engine.apply(market(0, 5, 1, Side.BUY, 8)));
+                    engine.apply(market(5, 1, Side.BUY, 8)));
         }
     }
 
@@ -308,7 +330,7 @@ class EngineTest {
         @Test
         void releaseTheReservationAndRemoveTheOrder() {
             seed(7, 9);
-            engine.apply(buy(0, 9, 1, 100, 5));
+            engine.apply(buy(9, 1, 100, 5));
 
             assertEquals(
                     List.of(new Cancelled(0, 9, 1, Side.BUY, 100, 5), new BalanceChanged(9, Asset.QUOTE, SEED, 0)),
@@ -318,7 +340,7 @@ class EngineTest {
                             new Accepted(1, 7, 1, Side.SELL, 100, false, 5),
                             new Rested(1, 7, 1, Side.SELL, 100, 5),
                             new BalanceChanged(7, Asset.BASE, SEED - 5, 5)),
-                    engine.apply(sell(1, 7, 1, 100, 5)));
+                    engine.apply(sell(7, 1, 100, 5)));
         }
 
         @Test
@@ -330,7 +352,7 @@ class EngineTest {
                             new Accepted(0, 9, 1, Side.BUY, 100, false, 10),
                             new Rested(0, 9, 1, Side.BUY, 100, 10),
                             new BalanceChanged(9, Asset.QUOTE, SEED - 1000, 1000)),
-                    engine.apply(buy(0, 9, 1, 100, 10)));
+                    engine.apply(buy(9, 1, 100, 10)));
             assertEquals(
                     List.of(
                             new Accepted(1, 7, 1, Side.SELL, 100, false, 6),
@@ -339,7 +361,7 @@ class EngineTest {
                             new BalanceChanged(9, Asset.BASE, SEED + 6, 0),
                             new BalanceChanged(9, Asset.QUOTE, SEED - 1000, 400),
                             new BalanceChanged(7, Asset.QUOTE, SEED + 600, 0)),
-                    engine.apply(sell(1, 7, 1, 100, 6)));
+                    engine.apply(sell(7, 1, 100, 6)));
             assertEquals(
                     List.of(
                             new Cancelled(0, 9, 1, Side.BUY, 100, 4),
@@ -350,7 +372,7 @@ class EngineTest {
         @Test
         void ofUnknownClientOrderIdFail() {
             seed(7, 9);
-            engine.apply(sell(0, 7, 1, 100, 5));
+            engine.apply(sell(7, 1, 100, 5));
 
             assertEquals(List.of(new CancelFailed(9, 1)), engine.apply(cancel(9, 1)));
         }
