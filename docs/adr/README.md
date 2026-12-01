@@ -25,6 +25,7 @@ their decision date.
 | [0013](0013-engine-core-is-a-pure-function-of-wal-records.md)           | The engine core (`Engine`) is a pure function of WAL records → facts; `OrderService` is only its single-writer shell                                    | accepted                                                                               |
 | [0014](0014-deposits-carry-a-client-deposit-id-for-correlation-only.md) | Deposits carry a client-chosen `clientDepositId` for correlation only; no uniqueness, no idempotency                                                    | accepted                                                                               |
 | [0015](0015-reserved-in-wallet.md)                                      | `BalanceChanged` carries the reserved balance next to the available one; the wallet keeps a reserved counter per asset                                  | accepted                                                                               |
+| [0016](0016-checkpoint-is-a-snapshot-taken-by-the-writer.md)            | A checkpoint is a snapshot the writer takes at a batch boundary, kept as one checksummed file in two generations                                        | proposed                                                                               |
 
 ## Template
 

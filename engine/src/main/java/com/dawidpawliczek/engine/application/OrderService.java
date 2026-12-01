@@ -6,12 +6,12 @@ import com.dawidpawliczek.contracts.command.DepositCommand;
 import com.dawidpawliczek.contracts.command.PlaceOrderCommand;
 import com.dawidpawliczek.engine.ports.CommandLog;
 import com.dawidpawliczek.engine.ports.EngineOutput;
-import com.dawidpawliczek.engine.wire.CancelRecord;
-import com.dawidpawliczek.engine.wire.DepositRecord;
-import com.dawidpawliczek.engine.wire.PlaceRecord;
-import com.dawidpawliczek.engine.wire.SnapshotCodec;
-import com.dawidpawliczek.engine.wire.WalCodec;
-import com.dawidpawliczek.engine.wire.WalRecord;
+import com.dawidpawliczek.engine.wire.*;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ArrayBlockingQueue;
@@ -162,19 +162,60 @@ public final class OrderService {
             long watermark = sourceWatermark;
 
             var encoded = SnapshotCodec.encode(outputState, nextOrderId, watermark, walRecords, wallets, bids, asks);
-            // file write(encoded)
-            // podmien nazwy plikow
+
+            // todo run that on another thread - probably completablefuture
+            saveCheckpoint(encoded);
         } catch (Exception e) {
-            // log
+            // todo use logger?
+            IO.println(e);
         }
     }
 
+    private void saveCheckpoint(byte[] encoded) throws IOException {
+
+        // todo make this configurable
+        // todo make that there are 2 parallel checkpoints, not one
+        Path tmp = Path.of("checkpoint-temp.bin");
+        Files.write(tmp, encoded);
+
+        Path target = Path.of("checkpoint.bin");
+        Files.move(tmp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+    }
+
     private void recover() {
-        commandLog.replay(payload -> {
-            var record = WalCodec.decode(payload);
-            sourceWatermark = Math.max(sourceWatermark, record.sourceOffset());
-            walRecords++;
-            output.emit(record.timestamp(), engine.apply(record));
-        });
+        Path checkpoint = Path.of("checkpoint.bin");
+        byte[] bytes = null;
+        try { bytes = Files.readAllBytes(checkpoint); } catch (IOException e) {
+            // print
+        }
+
+        if (bytes == null) {
+            commandLog.replay(payload -> {
+                var record = WalCodec.decode(payload);
+                sourceWatermark = Math.max(sourceWatermark, record.sourceOffset());
+                walRecords++;
+                output.emit(record.timestamp(), engine.apply(record));
+            });
+        } else {
+
+            var snapshot = SnapshotCodec.decode(bytes);
+
+            restoreFromSnapshot(snapshot);
+
+            commandLog.replay(payload -> {
+                var record = WalCodec.decode(payload);
+                if (record.sourceOffset() < snapshot.sourceWatermark()) return;
+
+                sourceWatermark = Math.max(sourceWatermark, record.sourceOffset());
+                walRecords++;
+                output.emit(record.timestamp(), engine.apply(record));
+            });
+        }
+    }
+
+    private void restoreFromSnapshot(Snapshot snapshot) {
+        output.writeFromCheckpoint(snapshot.outputState());
+        sourceWatermark = snapshot.sourceWatermark();
+        this.engine.writeFromCheckpoint(snapshot.nextOrderId(), snapshot.wallets(), snapshot.orders());
     }
 }

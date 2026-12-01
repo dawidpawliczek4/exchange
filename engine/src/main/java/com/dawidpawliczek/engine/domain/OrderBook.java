@@ -123,4 +123,12 @@ public final class OrderBook {
             return incoming.price() <= best.price();
         }
     }
+
+    public void writeFromCheckpoint(List<Order> orders) {
+        for (Order order : orders) {
+            open.put(new OpenKey(order.userId(), order.clientOrderId()), order);
+            var side = (order.side() == Side.BUY) ? bids : asks;
+            side.computeIfAbsent(order.price(), _ -> new ArrayDeque<>()).add(order);
+        }
+    }
 }

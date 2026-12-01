@@ -17,10 +17,8 @@ import com.dawidpawliczek.engine.fact.Fact;
 import com.dawidpawliczek.engine.fact.Matched;
 import com.dawidpawliczek.engine.fact.RejectReason;
 import com.dawidpawliczek.engine.fact.Rejected;
-import com.dawidpawliczek.engine.wire.CancelRecord;
-import com.dawidpawliczek.engine.wire.DepositRecord;
-import com.dawidpawliczek.engine.wire.PlaceRecord;
-import com.dawidpawliczek.engine.wire.WalRecord;
+import com.dawidpawliczek.engine.wire.*;
+
 import java.util.ArrayList;
 import java.util.List;
 
@@ -167,5 +165,11 @@ public final class Engine {
         } catch (ArithmeticException e) {
             return -1;
         }
+    }
+
+    void writeFromCheckpoint(long nextOrderId, List<Snapshot.WalletBalance> wallets, List<Order> orders) {
+        this.nextOrderId = nextOrderId;
+        this.ledger.writeFromCheckpoint(wallets);
+        this.orderBook.writeFromCheckpoint(orders);
     }
 }

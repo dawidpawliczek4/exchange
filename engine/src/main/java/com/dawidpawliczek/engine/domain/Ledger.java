@@ -1,7 +1,10 @@
 package com.dawidpawliczek.engine.domain;
 
 import com.dawidpawliczek.contracts.Asset;
+import com.dawidpawliczek.engine.wire.Snapshot;
+
 import java.util.HashMap;
+import java.util.List;
 
 public class Ledger {
 
@@ -131,5 +134,16 @@ public class Ledger {
             throw new IllegalStateException("no wallet for user " + userId);
         }
         return wallet;
+    }
+
+    public void writeFromCheckpoint(List<Snapshot.WalletBalance> wallets) {
+        for (var wallet : wallets) {
+            walletHashMap.put(wallet.userId(), new Wallet(
+                    wallet.availableCash(),
+                    wallet.availableAsset(),
+                    wallet.reservedCash(),
+                    wallet.reservedAsset()
+            ));
+        }
     }
 }
