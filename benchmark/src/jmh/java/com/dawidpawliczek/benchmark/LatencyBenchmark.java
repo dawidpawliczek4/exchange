@@ -3,6 +3,7 @@ package com.dawidpawliczek.benchmark;
 import com.dawidpawliczek.contracts.command.PlaceOrderCommand;
 import com.dawidpawliczek.engine.application.OrderService;
 import com.dawidpawliczek.engine.ports.CommandLog;
+import com.dawidpawliczek.engine.ports.NoSnapshotStore;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
@@ -41,7 +42,7 @@ public class LatencyBenchmark {
     @Setup(Level.Iteration)
     public void setUp() {
         CommandLog commandLog = new InMemoryCommandLog();
-        orderService = new OrderService(commandLog, (timestamp, facts) -> {});
+        orderService = new OrderService(commandLog, (timestamp, facts) -> {}, new NoSnapshotStore());
         histogram = new ConcurrentHistogram(3);
         cmds = Workload.generate((int) (EXECUTION_TIME_NS / periodNs), 100, 42L);
         iterationStartMillis = System.currentTimeMillis();

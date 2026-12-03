@@ -9,6 +9,7 @@ import com.dawidpawliczek.contracts.command.PlaceOrderCommand
 import com.dawidpawliczek.engine.application.OrderService
 import com.dawidpawliczek.matching.adapter.FeedTranslator
 import com.dawidpawliczek.matching.adapter.FileCommandLog
+import com.dawidpawliczek.matching.adapter.FileSnapshotStore
 import com.dawidpawliczek.matching.adapter.KafkaEngineOutput
 import com.dawidpawliczek.matching.adapter.KafkaFeedWatermark
 import com.sun.net.httpserver.HttpServer
@@ -37,6 +38,7 @@ import java.util.concurrent.CompletableFuture
 class MatchingRunner(
     private val bootstrapServers: String,
     private val journalPath: Path,
+    private val snapshotDir: Path = journalPath.toAbsolutePath().parent,
     private val heartbeatPath: Path? = null,
     private val metricsPort: Int? = null,
     private val groupId: String = "matching",
@@ -84,7 +86,8 @@ class MatchingRunner(
         val publishedAccountSeq = KafkaFeedWatermark.lastPublishedSeq(bootstrapServers, Topics.EVENTS_ACCOUNT)
         commandLog = FileCommandLog(journalPath)
         val translator = FeedTranslator(publishedMarketSeq, publishedAccountSeq)
-        orderService = OrderService(commandLog, KafkaEngineOutput(producer, translator), System::currentTimeMillis)
+        orderService =
+            OrderService(commandLog, KafkaEngineOutput(producer, translator), FileSnapshotStore(snapshotDir))
         translator.recovered()
         producer.flush()
         registry = PrometheusMeterRegistry(PrometheusConfig.DEFAULT)

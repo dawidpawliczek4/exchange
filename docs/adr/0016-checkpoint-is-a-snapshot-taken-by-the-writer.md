@@ -2,8 +2,9 @@
 
 Status: proposed · Date: 2026-11-30
 
-The snapshot codec and the writer's checkpoint step exist. The file write, recovery from a
-snapshot and journal segments do not, and their decisions are listed as open at the end.
+The snapshot codec, the writer's checkpoint step, the snapshot store and recovery from a
+snapshot exist. The second thread, the two generations and journal segments do not. What
+is still undecided is listed as open at the end.
 
 ## Context
 
@@ -30,10 +31,14 @@ journal history removes that source.
 The writer thread takes it, between two batches. No other thread reads engine state, so
 the single-writer rule holds and the hot path gains no lock.
 
-A checkpoint is requested by setting a flag. The writer checks the flag on every turn of
-its loop and waits for commands with a timeout, so an idle writer still sees the request.
-Requests are not queued: several requests before the writer's next turn give one
-checkpoint.
+A checkpoint is requested through the shell, which holds at most one pending request. The
+writer checks for it on every turn of its loop and waits for commands with a timeout, so an
+idle writer still sees it. Requests are not queued: a request made while another is pending
+is refused with an error.
+
+The caller gets a future. It completes when the snapshot is stored. It fails when the
+checkpoint fails or the engine stops first. A failed checkpoint is logged and the writer
+keeps matching, because the journal still holds everything.
 
 The writer encodes the live structures straight into one byte array. That array is the
 copy handed on, and no object graph is duplicated. Writing the file belongs to a second
@@ -70,13 +75,20 @@ appends each to its level, which restores time priority. The byte layout goes to
 
 ### How the file is kept
 
+The engine hands the encoded snapshot to a snapshot store, a port like the command log. The
+engine therefore does no file I/O, and a simulation can replace the store and inject its
+faults. The file adapter lives in the matching service.
+
 A snapshot is one immutable file. It is written under a temporary name and synced, then
 renamed to its final name, and the directory is synced. The rename is atomic, so a crash
 leaves either the whole snapshot or none. The final name contains the journal position.
 
 Two generations stay on disk, and the journal is kept from the older one. Recovery takes
-the newest snapshot whose checksum holds, then the older one, then the journal from its
-start. Temporary files are ignored.
+the newest snapshot whose checksum holds, then the older one. With no snapshot file at all
+it replays the journal from its start. With a snapshot present and none readable, startup
+stops: once segments are deleted, the journal before the snapshot is gone and a replay from
+the start would rebuild a wrong state without an error. A snapshot that covers more records
+than the journal holds stops startup for the same reason. Temporary files are ignored.
 
 ### The journal position is the engine's own count
 
@@ -131,7 +143,6 @@ that turns on transactions would break it without touching the engine.
 - Journal segments: the head of a file cannot be cut, so the journal has to become
   several files before any of it can be deleted.
 - The rule for deleting segments and old snapshots.
-- Recovery from a snapshot: rebuilding the book and the ledger, restoring the output
-  state, and what the translator republishes.
-- What sets the flag: an operator request, a record count, or both.
-- What happens to a request that arrives while a file write is in flight.
+- Recovery from a snapshot in the matching service: restoring the feed sequence numbers
+  and what the translator republishes.
+- What makes the request: an operator, a record count, or both.

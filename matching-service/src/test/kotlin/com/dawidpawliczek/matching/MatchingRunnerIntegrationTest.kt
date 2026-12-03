@@ -20,6 +20,7 @@ import com.dawidpawliczek.contracts.event.OrderFilled
 import com.dawidpawliczek.contracts.event.OrderRejected
 import com.dawidpawliczek.contracts.event.TradeEvent
 import com.dawidpawliczek.engine.application.OrderService
+import com.dawidpawliczek.engine.ports.NoSnapshotStore
 import com.dawidpawliczek.matching.adapter.FeedTranslator
 import com.dawidpawliczek.matching.adapter.FileCommandLog
 import org.apache.kafka.clients.admin.Admin
@@ -340,7 +341,7 @@ class MatchingRunnerIntegrationTest {
                 val translated = translator.translate(timestamp, facts)
                 neverFlushedMarket.addAll(translated.market)
                 neverFlushedAccount.addAll(translated.account)
-            }, System::currentTimeMillis)
+            }, NoSnapshotStore())
         crashed.submit(sell(101, 5), 4).join()
         crashed.submit(buy(101, 5), 5).join()
         crashed.submit(broke, 6).join()

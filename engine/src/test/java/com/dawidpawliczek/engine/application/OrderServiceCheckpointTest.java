@@ -1,75 +1,175 @@
 package com.dawidpawliczek.engine.application;
 
-import com.dawidpawliczek.contracts.command.CancelOrderCommand;
-import com.dawidpawliczek.contracts.command.Command;
-import com.dawidpawliczek.engine.fact.Fact;
-import com.dawidpawliczek.engine.ports.EngineOutput;
-import org.junit.jupiter.api.Test;
-
-import java.util.ArrayList;
-import java.util.List;
-import java.util.concurrent.atomic.AtomicLong;
-
+import static com.dawidpawliczek.engine.application.OrderServiceFixtures.SEED;
+import static com.dawidpawliczek.engine.application.OrderServiceFixtures.buy;
+import static com.dawidpawliczek.engine.application.OrderServiceFixtures.seed;
+import static com.dawidpawliczek.engine.application.OrderServiceFixtures.sell;
+import static com.dawidpawliczek.engine.application.OrderServiceFixtures.submit;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
-public class OrderServiceCheckpointTest {
+import com.dawidpawliczek.contracts.Asset;
+import com.dawidpawliczek.contracts.Side;
+import com.dawidpawliczek.engine.fact.Accepted;
+import com.dawidpawliczek.engine.fact.BalanceChanged;
+import com.dawidpawliczek.engine.fact.Matched;
+import com.dawidpawliczek.engine.fact.Rested;
+import com.dawidpawliczek.engine.ports.SnapshotStore;
+import com.dawidpawliczek.engine.wire.SnapshotCodec;
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.CountDownLatch;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
+@Timeout(10)
+class OrderServiceCheckpointTest {
 
-    private record Emitted(long timestamp, List<Fact> facts) {}
-
-    private static final class RecordingOutput implements EngineOutput {
-        private final List<Emitted> emitted = new ArrayList<>();
+    private static final class BlockingSnapshotStore implements SnapshotStore {
+        final CountDownLatch saving = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
 
         @Override
-        public void emit(long timestamp, List<Fact> facts) {
-            for (Fact fact : facts) {
-                if (fact instanceof )
+        public void save(byte[] snapshot) {
+            saving.countDown();
+            try {
+                release.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("save interrupted", e);
             }
-            emitted.add(new Emitted(timestamp, List.copyOf(facts)));
         }
 
         @Override
-        public byte[] checkpoint() {
-            return new byte[0];
-        }
-
-        @Override
-        public void writeFromCheckpoint(byte[] state) { }
-
-        List<Emitted> drainEmitted() {
-            var out = List.copyOf(emitted);
-            emitted.clear();
-            return out;
-        }
-
-        List<Fact> drainAll() {
-            return drainEmitted().stream().flatMap(e -> e.facts().stream()).toList();
+        public Optional<byte[]> load() {
+            return Optional.empty();
         }
     }
 
-
-
-    private static void submit(OrderService service, Command cmd, long offset) throws InterruptedException {
-        service.submit(cmd, offset).join();
+    private static OrderService serviceWithOneRestingSell(
+            RecordingCommandLog log, RecordingOutput output, SnapshotStore store) throws InterruptedException {
+        var service = new OrderService(log, output, store, () -> 42);
+        seed(service, 0, 7);
+        submit(service, sell(7, 1, 100, 5), 10);
+        return service;
     }
-
 
     @Test
-    void replayedFactsAndTimestampsAreIdenticalToTheOriginals() throws InterruptedException {
+    void recoveryLoadsTheLatestSnapshotAndReplaysOnlyTheJournalTail() throws InterruptedException {
         var log = new RecordingCommandLog();
-        var original = new OrderServiceTest.RecordingOutput();
-        var ticking = new AtomicLong(1_000);
-        var writer = new OrderService(log, original, ticking::getAndIncrement);
+        var store = new RecordingSnapshotStore();
+        var original = new RecordingOutput();
+        var writer = new OrderService(log, original, store, () -> 42);
         seed(writer, 0, 7, 9);
         submit(writer, sell(7, 1, 100, 5), 10);
-        submit(writer, buy(9, 1, 101, 8), 11);
-        submit(writer, new CancelOrderCommand(9, 1), 12);
-        submit(writer, sell(55, 1, 100, 5), 13);
+        writer.requestCheckpoint().join();
+        submit(writer, buy(9, 1, 100, 3), 11);
         writer.close();
 
-        var output = new OrderServiceTest.RecordingOutput();
-        var recovered = new OrderService(log, output, () -> 42);
-        assertEquals(original.drainEmitted(), output.drainEmitted());
+        var output = new RecordingOutput();
+        var recovered = new OrderService(log, output, store, () -> 42);
+        assertEquals(
+                List.of(
+                        new Accepted(1, 9, 1, Side.BUY, 100, false, 3),
+                        new Matched(0, 7, 1, 1, 9, 1, Side.BUY, 100, 3),
+                        new BalanceChanged(9, Asset.QUOTE, SEED - 300, 0),
+                        new BalanceChanged(9, Asset.BASE, SEED + 3, 0),
+                        new BalanceChanged(7, Asset.QUOTE, SEED + 300, 0),
+                        new BalanceChanged(7, Asset.BASE, SEED - 5, 2)),
+                output.drainAll());
+        assertEquals(original.factCount(), output.factCount());
+        assertEquals(11, recovered.lastSourceOffset());
+
+        submit(recovered, buy(9, 2, 100, 5), 12);
+        assertEquals(
+                List.of(
+                        new Accepted(2, 9, 2, Side.BUY, 100, false, 5),
+                        new Matched(0, 7, 1, 2, 9, 2, Side.BUY, 100, 2),
+                        new Rested(2, 9, 2, Side.BUY, 100, 3),
+                        new BalanceChanged(9, Asset.QUOTE, SEED - 800, 300),
+                        new BalanceChanged(9, Asset.BASE, SEED + 5, 0),
+                        new BalanceChanged(7, Asset.QUOTE, SEED + 500, 0),
+                        new BalanceChanged(7, Asset.BASE, SEED - 5, 0)),
+                output.drainAll());
+
+        recovered.requestCheckpoint().join();
         recovered.close();
+        var snapshot = SnapshotCodec.decode(store.stored());
+        assertEquals(7, log.size());
+        assertEquals(7, snapshot.walPosition());
+        assertEquals(12, snapshot.sourceWatermark());
+
+        var secondOutput = new RecordingOutput();
+        var recoveredAgain = new OrderService(log, secondOutput, store, () -> 42);
+        assertTrue(secondOutput.drainAll().isEmpty());
+        recoveredAgain.close();
+    }
+
+    @Test
+    void failedCheckpointFailsItsRequestAndTheWriterKeepsMatching() throws InterruptedException {
+        var output = new RecordingOutput();
+        var store = new RecordingSnapshotStore();
+        var service = new OrderService(new RecordingCommandLog(), output, store);
+        seed(service, 0, 7);
+        output.drainAll();
+
+        store.failSaves(true);
+        var failed = service.requestCheckpoint();
+        assertThrows(CompletionException.class, failed::join);
+
+        submit(service, sell(7, 1, 100, 5), 10);
+        assertEquals(
+                List.of(
+                        new Accepted(0, 7, 1, Side.SELL, 100, false, 5),
+                        new Rested(0, 7, 1, Side.SELL, 100, 5),
+                        new BalanceChanged(7, Asset.BASE, SEED - 5, 5)),
+                output.drainAll());
+
+        store.failSaves(false);
+        service.requestCheckpoint().join();
+        assertNotNull(store.stored());
+        service.close();
+    }
+
+    @Test
+    void snapshotThatDoesNotMatchTheJournalStopsStartup() throws InterruptedException {
+        var log = new RecordingCommandLog();
+        var store = new RecordingSnapshotStore();
+        var writer = serviceWithOneRestingSell(log, new RecordingOutput(), store);
+        writer.requestCheckpoint().join();
+        writer.close();
+
+        byte[] corrupted = store.stored();
+        corrupted[corrupted.length / 2] ^= 1;
+        assertThrows(
+                IllegalStateException.class,
+                () -> new OrderService(log, new RecordingOutput(), new RecordingSnapshotStore(corrupted)));
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> new OrderService(new RecordingCommandLog(), new RecordingOutput(), store));
+    }
+
+    @Test
+    void oneRequestAtATimeAndEveryRequestCompletes() throws InterruptedException {
+        var store = new BlockingSnapshotStore();
+        var service = new OrderService(new RecordingCommandLog(), new RecordingOutput(), store);
+
+        var first = service.requestCheckpoint();
+        store.saving.await();
+        assertTrue(service.requestCheckpoint().isCompletedExceptionally());
+
+        var closing = new Thread(service::close);
+        closing.start();
+        store.release.countDown();
+        closing.join();
+
+        assertTrue(first.isDone());
+        assertFalse(first.isCompletedExceptionally());
+        assertTrue(service.requestCheckpoint().isCompletedExceptionally());
     }
 }

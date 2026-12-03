@@ -18,7 +18,6 @@ import com.dawidpawliczek.engine.fact.Matched;
 import com.dawidpawliczek.engine.fact.RejectReason;
 import com.dawidpawliczek.engine.fact.Rejected;
 import com.dawidpawliczek.engine.wire.*;
-
 import java.util.ArrayList;
 import java.util.List;
 
@@ -167,9 +166,9 @@ public final class Engine {
         }
     }
 
-    void writeFromCheckpoint(long nextOrderId, List<Snapshot.WalletBalance> wallets, List<Order> orders) {
+    void restore(long nextOrderId, List<Snapshot.WalletBalance> wallets, List<Order> orders) {
+        this.ledger.restore(wallets);
+        this.orderBook.restore(orders);
         this.nextOrderId = nextOrderId;
-        this.ledger.writeFromCheckpoint(wallets);
-        this.orderBook.writeFromCheckpoint(orders);
     }
 }

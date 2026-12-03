@@ -73,6 +73,16 @@ Identical replay is asserted once: write with a ticking clock, recover with a co
 and compare the timestamps. Determinism is asserted by recovering two services from copies
 of one log.
 
+Checkpoint tests hold the shell to four promises, one test each, against an in-memory
+snapshot store.
+
+| Promise                                                           | How it is asserted                                                               |
+|-------------------------------------------------------------------|----------------------------------------------------------------------------------|
+| recovery loads the latest snapshot and replays only the tail      | only the tail replays, a probe crosses the book, the next snapshot covers it all |
+| a failed checkpoint fails its request and matching continues      | a store that fails its save                                                      |
+| a snapshot that does not match the journal stops startup          | a flipped bit, then an intact snapshot on an empty journal                       |
+| one request at a time, and every request completes                | a store that blocks its save, closed mid-checkpoint                              |
+
 One nested group bypasses the queue and processes hand-built batches. It covers mixed
 batches that one-command-at-a-time submission never produces. A test waits by joining the
 future, which completes after the WAL append and the match, so no sleeps are needed.
@@ -214,7 +224,8 @@ store's signed-in state goes stale.
 | fact-to-event mapping, sequence numbers, the watermark cut  | `FeedTranslatorTest`                               |
 | one command's exchange semantics                            | `EngineTest`                                       |
 | single-writer semantics: WAL order, batching, ids, recovery | `OrderServiceTest`, with probes                    |
-| a WAL or sink implementation                                | an adapter test beside it, real I/O                |
+| checkpoints and recovery from a snapshot                    | `OrderServiceCheckpointTest`, with probes          |
+| a WAL, snapshot store or sink implementation                | an adapter test beside it, real I/O                |
 | the Kafka loop: offsets, commits, redelivery                | `MatchingRunnerIntegrationTest`                    |
 | the HTTP contract, auth, validation                         | a gateway slice test with the mocked publisher     |
 | a projection in the gateway                                 | a gateway slice test with hand-built events        |

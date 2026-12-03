@@ -198,10 +198,11 @@ matching service from committing offsets.
 
 ### Ports
 
-| Port           | Role                                                                      |
-|----------------|---------------------------------------------------------------------------|
-| `CommandLog`   | The WAL: append, sync, replay                                             |
-| `EngineOutput` | Receives one command's timestamp and facts per call, live and in recovery |
+| Port            | Role                                                                      |
+|-----------------|---------------------------------------------------------------------------|
+| `CommandLog`    | The WAL: append, sync, replay                                             |
+| `EngineOutput`  | Receives one command's timestamp and facts per call, live and in recovery |
+| `SnapshotStore` | Keeps the latest snapshot: save, load                                     |
 
 Facts carry more than the wire needs, so reshaping an event does not touch the engine.
 Production adapters live in the matching service; tests and benchmarks use in-memory ones.
@@ -250,7 +251,8 @@ both topics.
 The service owns everything the engine leaves out. It serves Prometheus metrics, among
 them a counter of processed commands by type. That counter counts commands ingested, so a
 duplicate dropped by the watermark still increments it. A heartbeat file signals container
-liveness.
+liveness. The engine logs lifecycle events through the JDK platform logger and nothing per
+command; the service supplies the logging backend and writes to standard output.
 
 ## Gateway
 
@@ -451,6 +453,17 @@ record and drops events at or below its stream's published watermark, only while
 ([ADR-0006](adr/0006-recovery-republishes-unpublished-events.md)). The WAL carries the
 timestamps, so the republished bytes equal what the crashed run would have sent. The
 service flushes once, then seeks past the last offset in the WAL.
+
+A checkpoint bounds replay
+([ADR-0016](adr/0016-checkpoint-is-a-snapshot-taken-by-the-writer.md)). The writer takes it
+on request, between two batches. It asks the output for its state and encodes that with the
+book, the ledger, the order-id counter, the watermark and the journal position into one
+checksummed snapshot. The snapshot store writes it under a temporary name, syncs it and
+renames it. A failed checkpoint fails its request and the writer keeps matching. Recovery
+loads the snapshot first and skips the journal records it covers. A snapshot that is
+unreadable, or that covers more records than the journal holds, stops startup. The matching
+service does not request checkpoints yet, and its output does not yet restore the feed
+sequence numbers from a snapshot.
 
 This closes the crash window between the WAL sync and the producer flush. The watermark
 check in the order service covers redelivery inside one process lifetime. Recovery

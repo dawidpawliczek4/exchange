@@ -17,7 +17,7 @@ cd frontend && pnpm dev
 
 | Service          | Needs                                            | Listens on | State                                 |
 |------------------|--------------------------------------------------|------------|---------------------------------------|
-| matching service | Kafka                                            | 9400       | WAL in the working directory          |
+| matching service | Kafka                                            | 9400       | WAL and snapshot in `DATA_DIR`        |
 | gateway          | Kafka, TimescaleDB                               | 8080       | the database                          |
 | bot crowd        | Kafka, a matching service, the migrated database |            | bot user rows; runs until interrupted |
 | frontend         | the gateway and a source of trades               | 5173       | none                                  |
@@ -49,6 +49,7 @@ before committing.
 | Variable                                | Service                 | Default                                     |
 |-----------------------------------------|-------------------------|---------------------------------------------|
 | `KAFKA_BOOTSTRAP_SERVERS`               | matching service, crowd | `localhost:9092`                            |
+| `DATA_DIR`                              | matching service        | the working directory                       |
 | `SPRING_KAFKA_BOOTSTRAP_SERVERS`        | gateway                 | `localhost:9092`                            |
 | `SPRING_DATASOURCE_URL`                 | gateway                 | `jdbc:postgresql://localhost:5432/exchange` |
 | `SPRING_DATASOURCE_USERNAME`            | gateway                 | `exchange`                                  |
@@ -113,7 +114,8 @@ The crowd's variables pass through from the shell, so `BOT_COUNT=1000 just compo
 reconfigures it. The demo's orders trade against bot bids, because the bots quote around
 the mid price. The crowd is not in the Kubernetes manifests yet.
 
-The journal volume keeps the book across container restarts. An incompatible WAL format
+The journal volume holds the journal and the snapshot, so the book survives container
+restarts. An incompatible WAL format
 change therefore needs a reset. So does any change to the schema migration or the
 database image. There is one migration and no deployment to migrate, so a schema change
 edits it and starts from an empty volume.
@@ -144,11 +146,11 @@ port forwarded, drive the gateway as under Compose. `just down` deletes the clus
 
 ## Resetting state
 
-| What                     | How                                             |
-|--------------------------|-------------------------------------------------|
-| everything under Compose | `just compose-reset`                            |
-| the WAL in local dev     | delete `journal.bin`, then `just compose-reset` |
-| the kind cluster         | `just down`                                     |
+| What                     | How                                                                |
+|--------------------------|--------------------------------------------------------------------|
+| everything under Compose | `just compose-reset`                                               |
+| the WAL in local dev     | delete `journal.bin` and `snapshot.bin`, then `just compose-reset` |
+| the kind cluster         | `just down`                                                        |
 
 Sequence numbers restart with an empty journal, while the topics and the account
 projection still hold the old ones. Reset the journal, the topics and the database

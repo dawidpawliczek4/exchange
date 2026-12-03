@@ -10,6 +10,5 @@ public interface EngineOutput {
         return new byte[0];
     }
 
-    // todo implement that function in impls
-    default void writeFromCheckpoint(byte[] state) { }
+    default void restore(byte[] state) {}
 }

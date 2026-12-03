@@ -124,7 +124,10 @@ public final class OrderBook {
         }
     }
 
-    public void writeFromCheckpoint(List<Order> orders) {
+    public void restore(List<Order> orders) {
+        if (!open.isEmpty()) {
+            throw new IllegalStateException("order book is not empty");
+        }
         for (Order order : orders) {
             open.put(new OpenKey(order.userId(), order.clientOrderId()), order);
             var side = (order.side() == Side.BUY) ? bids : asks;

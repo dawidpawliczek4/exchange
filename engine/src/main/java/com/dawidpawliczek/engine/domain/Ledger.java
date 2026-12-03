@@ -2,7 +2,6 @@ package com.dawidpawliczek.engine.domain;
 
 import com.dawidpawliczek.contracts.Asset;
 import com.dawidpawliczek.engine.wire.Snapshot;
-
 import java.util.HashMap;
 import java.util.List;
 
@@ -136,14 +135,18 @@ public class Ledger {
         return wallet;
     }
 
-    public void writeFromCheckpoint(List<Snapshot.WalletBalance> wallets) {
+    public void restore(List<Snapshot.WalletBalance> wallets) {
+        if (!walletHashMap.isEmpty()) {
+            throw new IllegalStateException("ledger is not empty");
+        }
         for (var wallet : wallets) {
-            walletHashMap.put(wallet.userId(), new Wallet(
-                    wallet.availableCash(),
-                    wallet.availableAsset(),
-                    wallet.reservedCash(),
-                    wallet.reservedAsset()
-            ));
+            walletHashMap.put(
+                    wallet.userId(),
+                    new Wallet(
+                            wallet.availableCash(),
+                            wallet.availableAsset(),
+                            wallet.reservedCash(),
+                            wallet.reservedAsset()));
         }
     }
 }

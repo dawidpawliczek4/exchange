@@ -6,45 +6,53 @@ import com.dawidpawliczek.contracts.command.DepositCommand;
 import com.dawidpawliczek.contracts.command.PlaceOrderCommand;
 import com.dawidpawliczek.engine.ports.CommandLog;
 import com.dawidpawliczek.engine.ports.EngineOutput;
-import com.dawidpawliczek.engine.wire.*;
-
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
+import com.dawidpawliczek.engine.ports.SnapshotStore;
+import com.dawidpawliczek.engine.wire.CancelRecord;
+import com.dawidpawliczek.engine.wire.DepositRecord;
+import com.dawidpawliczek.engine.wire.PlaceRecord;
+import com.dawidpawliczek.engine.wire.Snapshot;
+import com.dawidpawliczek.engine.wire.SnapshotCodec;
+import com.dawidpawliczek.engine.wire.WalCodec;
+import com.dawidpawliczek.engine.wire.WalRecord;
+import java.lang.System.Logger.Level;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.LongSupplier;
 
 record Job(Command cmd, long sourceOffset, CompletableFuture<Void> result) {}
 
 public final class OrderService {
 
+    private static final System.Logger log = System.getLogger(OrderService.class.getName());
+
     private final Engine engine = new Engine();
     private final CommandLog commandLog;
     private final EngineOutput output;
+    private final SnapshotStore snapshotStore;
     private final LongSupplier clock;
 
     private final BlockingQueue<Job> queue = new ArrayBlockingQueue<>(1 << 16);
+    private final AtomicReference<CompletableFuture<Void>> checkpointRequest = new AtomicReference<>();
     private final Thread writerThread;
     private volatile boolean running = true;
     private volatile long sourceWatermark = -1;
-    private volatile boolean shouldCheckpoint = false;
-    private long walRecords = 0;
+    private long journalPosition = 0;
 
     private record Staged(Job job, WalRecord record) {}
 
-    public OrderService(CommandLog commandLog, EngineOutput output) {
-        this(commandLog, output, System::currentTimeMillis);
+    public OrderService(CommandLog commandLog, EngineOutput output, SnapshotStore snapshotStore) {
+        this(commandLog, output, snapshotStore, System::currentTimeMillis);
     }
 
-    public OrderService(CommandLog commandLog, EngineOutput output, LongSupplier clock) {
+    public OrderService(CommandLog commandLog, EngineOutput output, SnapshotStore snapshotStore, LongSupplier clock) {
         this.commandLog = commandLog;
         this.output = output;
+        this.snapshotStore = snapshotStore;
         this.clock = clock;
         recover();
         this.writerThread = new Thread(this::writerLoop, "matching-writer");
@@ -54,8 +62,23 @@ public final class OrderService {
     public CompletableFuture<Void> submit(Command cmd, long sourceOffset) throws InterruptedException {
         if (!running) return CompletableFuture.failedFuture(new IllegalStateException("engine stopped"));
         CompletableFuture<Void> box = new CompletableFuture<>();
-        queue.put(new Job(cmd, sourceOffset, box));
+        var job = new Job(cmd, sourceOffset, box);
+        queue.put(job);
+        if (!running && queue.remove(job)) {
+            box.completeExceptionally(new IllegalStateException("engine stopped"));
+        }
         return box;
+    }
+
+    public CompletableFuture<Void> requestCheckpoint() {
+        var request = new CompletableFuture<Void>();
+        if (!checkpointRequest.compareAndSet(null, request)) {
+            return CompletableFuture.failedFuture(new IllegalStateException("checkpoint already requested"));
+        }
+        if (!running && checkpointRequest.compareAndSet(request, null)) {
+            request.completeExceptionally(new IllegalStateException("engine stopped"));
+        }
+        return request;
     }
 
     public long lastSourceOffset() {
@@ -63,19 +86,19 @@ public final class OrderService {
     }
 
     public void close() {
-        running = false;
-        writerThread.interrupt();
         try {
+            running = false;
             writerThread.join();
+            log.log(Level.INFO, "engine stopped at journal position " + journalPosition);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
     }
 
-    void writerLoop() {
+    private void writerLoop() {
         List<Job> batch = new ArrayList<>(1024);
-        while (running) {
-            try {
+        try {
+            while (running) {
                 batch.clear();
                 var first = queue.poll(50, TimeUnit.MILLISECONDS);
                 if (first != null) {
@@ -83,22 +106,21 @@ public final class OrderService {
                     queue.drainTo(batch);
                     processBatch(batch);
                 }
-
-                if (shouldCheckpoint) {
-                    shouldCheckpoint = false;
-                    checkpoint();
-                }
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                break;
-            } catch (Exception e) {
-                running = false;
-                for (Job j : batch) j.result().completeExceptionally(e);
-
-                List<Job> leftover = new ArrayList<>();
-                queue.drainTo(leftover);
-                for (Job j : leftover) j.result().completeExceptionally(e);
+                checkpointIfRequested();
             }
+        } catch (Exception e) {
+            log.log(Level.ERROR, "writer thread stopped", e);
+        } finally {
+            final var exception = new IllegalStateException("engine stopped");
+            running = false;
+
+            for (Job j : batch) j.result().completeExceptionally(exception);
+            List<Job> leftover = new ArrayList<>();
+            queue.drainTo(leftover);
+            for (Job j : leftover) j.result().completeExceptionally(exception);
+
+            var pending = checkpointRequest.getAndSet(null);
+            if (pending != null) pending.completeExceptionally(exception);
         }
     }
 
@@ -138,7 +160,7 @@ public final class OrderService {
                                     timestamp);
                     };
             commandLog.append(WalCodec.encode(record));
-            walRecords++;
+            journalPosition++;
             staged.add(new Staged(job, record));
             maxOffset = job.sourceOffset();
         }
@@ -152,70 +174,77 @@ public final class OrderService {
         }
     }
 
-    private void checkpoint() {
+    private void checkpointIfRequested() {
+        var request = checkpointRequest.get();
+        if (request == null) return;
+        long started = System.nanoTime();
         try {
-            var outputState = output.checkpoint();
-            var wallets = engine.ledger().wallets();
-            var bids = engine.orderBook().bids();
-            var asks = engine.orderBook().asks();
-            long nextOrderId = engine.nextOrderId();
-            long watermark = sourceWatermark;
-
-            var encoded = SnapshotCodec.encode(outputState, nextOrderId, watermark, walRecords, wallets, bids, asks);
-
-            // todo run that on another thread - probably completablefuture
-            saveCheckpoint(encoded);
-        } catch (Exception e) {
-            // todo use logger?
-            IO.println(e);
+            int size = checkpoint();
+            checkpointRequest.set(null);
+            log.log(
+                    Level.INFO,
+                    "checkpoint at journal position " + journalPosition + ": " + size + " bytes in "
+                            + millisSince(started) + " ms");
+            request.complete(null);
+        } catch (RuntimeException e) {
+            checkpointRequest.set(null);
+            log.log(Level.WARNING, "checkpoint at journal position " + journalPosition + " failed", e);
+            request.completeExceptionally(e);
         }
     }
 
-    private void saveCheckpoint(byte[] encoded) throws IOException {
-
-        // todo make this configurable
-        // todo make that there are 2 parallel checkpoints, not one
-        Path tmp = Path.of("checkpoint-temp.bin");
-        Files.write(tmp, encoded);
-
-        Path target = Path.of("checkpoint.bin");
-        Files.move(tmp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+    private int checkpoint() {
+        byte[] snapshot = SnapshotCodec.encode(
+                output.checkpoint(),
+                engine.nextOrderId(),
+                sourceWatermark,
+                journalPosition,
+                engine.ledger().wallets(),
+                engine.orderBook().bids(),
+                engine.orderBook().asks());
+        snapshotStore.save(snapshot);
+        return snapshot.length;
     }
 
     private void recover() {
-        Path checkpoint = Path.of("checkpoint.bin");
-        byte[] bytes = null;
-        try { bytes = Files.readAllBytes(checkpoint); } catch (IOException e) {
-            // print
+        long started = System.nanoTime();
+        long covered = restoreSnapshot();
+        commandLog.replay(payload -> {
+            if (journalPosition++ < covered) return;
+            var record = WalCodec.decode(payload);
+            sourceWatermark = Math.max(sourceWatermark, record.sourceOffset());
+            output.emit(record.timestamp(), engine.apply(record));
+        });
+        if (journalPosition < covered) {
+            throw new IllegalStateException(
+                    "journal holds " + journalPosition + " records, the snapshot covers " + covered);
         }
-
-        if (bytes == null) {
-            commandLog.replay(payload -> {
-                var record = WalCodec.decode(payload);
-                sourceWatermark = Math.max(sourceWatermark, record.sourceOffset());
-                walRecords++;
-                output.emit(record.timestamp(), engine.apply(record));
-            });
-        } else {
-
-            var snapshot = SnapshotCodec.decode(bytes);
-
-            restoreFromSnapshot(snapshot);
-
-            commandLog.replay(payload -> {
-                var record = WalCodec.decode(payload);
-                if (record.sourceOffset() < snapshot.sourceWatermark()) return;
-
-                sourceWatermark = Math.max(sourceWatermark, record.sourceOffset());
-                walRecords++;
-                output.emit(record.timestamp(), engine.apply(record));
-            });
-        }
+        log.log(
+                Level.INFO,
+                "recovered to journal position " + journalPosition + ": replayed " + (journalPosition - covered)
+                        + " records in " + millisSince(started) + " ms");
     }
 
-    private void restoreFromSnapshot(Snapshot snapshot) {
-        output.writeFromCheckpoint(snapshot.outputState());
+    private long restoreSnapshot() {
+        var stored = snapshotStore.load();
+        if (stored.isEmpty()) {
+            log.log(Level.INFO, "no snapshot, replaying the journal from its start");
+            return 0;
+        }
+        Snapshot snapshot;
+        try {
+            snapshot = SnapshotCodec.decode(stored.get());
+        } catch (RuntimeException e) {
+            throw new IllegalStateException("snapshot is unreadable", e);
+        }
+        output.restore(snapshot.outputState());
+        engine.restore(snapshot.nextOrderId(), snapshot.wallets(), snapshot.orders());
         sourceWatermark = snapshot.sourceWatermark();
-        this.engine.writeFromCheckpoint(snapshot.nextOrderId(), snapshot.wallets(), snapshot.orders());
+        log.log(Level.INFO, "restored the snapshot at journal position " + snapshot.walPosition());
+        return snapshot.walPosition();
+    }
+
+    private static long millisSince(long startedNanos) {
+        return (System.nanoTime() - startedNanos) / 1_000_000;
     }
 }

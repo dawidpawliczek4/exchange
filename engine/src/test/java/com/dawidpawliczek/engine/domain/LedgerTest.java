@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.dawidpawliczek.contracts.Asset;
 import com.dawidpawliczek.engine.domain.TouchedBalances.Touched;
+import com.dawidpawliczek.engine.wire.Snapshot;
 import java.util.List;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -254,6 +255,29 @@ class LedgerTest {
             ledger.deposit(42, Asset.QUOTE, 0, touched);
             ledger.reserveCash(42, 1, touched);
             assertTrue(touched.list().isEmpty());
+        }
+    }
+
+    @Nested
+    class Restore {
+
+        @Test
+        void loadsAllFourAmounts() {
+            ledger.restore(List.of(new Snapshot.WalletBalance(42, 1000, 7, 30, 2)));
+
+            assertEquals(1000, ledger.availableCashOf(42));
+            assertEquals(7, ledger.availableAssetOf(42));
+            assertEquals(30, ledger.reservedCashOf(42));
+            assertEquals(2, ledger.reservedAssetOf(42));
+        }
+
+        @Test
+        void failsOnANonEmptyLedger() {
+            ledger.deposit(42, Asset.QUOTE, 1000, touched);
+
+            assertThrows(
+                    IllegalStateException.class,
+                    () -> ledger.restore(List.of(new Snapshot.WalletBalance(7, 1, 1, 0, 0))));
         }
     }
 }

@@ -61,6 +61,8 @@ flywayCore = { module = "org.flywaydb:flyway-core" }
 flywayPostgresql = { module = "org.flywaydb:flyway-database-postgresql" }
 springdocWebmvcUi = { module = "org.springdoc:springdoc-openapi-starter-webmvc-ui", version.ref = "springdoc" }
 jacksonModuleKotlin = { module = "tools.jackson.module:jackson-module-kotlin" }
+logbackClassic = { module = "ch.qos.logback:logback-classic" }
+slf4jJdkPlatformLogging = { module = "org.slf4j:slf4j-jdk-platform-logging" }
 
 # Libraries can be bundled together for easier import
 [bundles]

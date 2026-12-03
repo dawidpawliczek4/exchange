@@ -3,6 +3,7 @@ package com.dawidpawliczek.engine;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.dawidpawliczek.contracts.Side;
@@ -226,6 +227,33 @@ class OrderBookTest {
 
             assertFalse(book.isOpen(30, 2));
             assertFalse(book.isOpen(30, 3));
+        }
+    }
+
+    @Nested
+    class Restore {
+
+        @Test
+        void keepsTimePriorityWithinALevel() {
+            book.restore(List.of(
+                    new Order(1, 10, 1, Side.SELL, 100, false, 5), new Order(2, 20, 2, Side.SELL, 100, false, 5)));
+
+            assertEquals(
+                    List.of(
+                            new Matched(1, 10, 1, 3, 30, 3, Side.BUY, 100, 5),
+                            new Matched(2, 20, 2, 3, 30, 3, Side.BUY, 100, 2)),
+                    book.submit(new Order(3, 30, 3, Side.BUY, 100, false, 7)));
+            assertFalse(book.isOpen(10, 1));
+            assertTrue(book.isOpen(20, 2));
+        }
+
+        @Test
+        void failsOnANonEmptyBook() {
+            book.submit(new Order(1, 10, 1, Side.SELL, 100, false, 5));
+
+            assertThrows(
+                    IllegalStateException.class,
+                    () -> book.restore(List.of(new Order(2, 20, 2, Side.SELL, 100, false, 5))));
         }
     }
 }

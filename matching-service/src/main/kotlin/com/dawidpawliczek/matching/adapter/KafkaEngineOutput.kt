@@ -30,6 +30,9 @@ class KafkaEngineOutput(
         return translator.snapshotState()
     }
 
+    override fun restore(state: ByteArray): Unit =
+        throw UnsupportedOperationException("feed sequence numbers are not restored from a snapshot yet")
+
     private companion object {
         const val MARKET_KEY = "MARKET"
     }
