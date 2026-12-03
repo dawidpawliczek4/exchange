@@ -24,8 +24,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.LongSupplier;
 
-record Job(Command cmd, long sourceOffset, CompletableFuture<Void> result) {}
-
 public final class OrderService {
 
     private static final System.Logger log = System.getLogger(OrderService.class.getName());
@@ -44,6 +42,8 @@ public final class OrderService {
     private long journalPosition = 0;
 
     private record Staged(Job job, WalRecord record) {}
+
+    record Job(Command cmd, long sourceOffset, CompletableFuture<Void> result) {}
 
     public OrderService(CommandLog commandLog, EngineOutput output, SnapshotStore snapshotStore) {
         this(commandLog, output, snapshotStore, System::currentTimeMillis);

@@ -33,8 +33,8 @@ class OrderServiceTest {
 
     private static final EngineOutput NO_OP_OUTPUT = (timestamp, facts) -> {};
 
-    private static Job job(Command cmd, long offset) {
-        return new Job(cmd, offset, new CompletableFuture<>());
+    private static OrderService.Job job(Command cmd, long offset) {
+        return new OrderService.Job(cmd, offset, new CompletableFuture<>());
     }
 
     @Test
