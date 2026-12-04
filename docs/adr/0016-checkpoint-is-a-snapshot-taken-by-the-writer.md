@@ -3,7 +3,7 @@
 Status: proposed · Date: 2026-11-30
 
 The snapshot codec, the writer's checkpoint step, the snapshot store and recovery from a
-snapshot exist. The second thread, the two generations and journal segments do not. What
+snapshot, feed sequence numbers included, exist. The second thread, the two generations and journal segments do not. What
 is still undecided is listed as open at the end.
 
 ## Context
@@ -54,6 +54,11 @@ and the Kafka adapter flushes the producer before it returns.
 The same call returns the output's own state as opaque bytes, and the snapshot stores them
 unread. In the matching service they are the two feed sequence numbers. The engine keeps
 knowing no wire concept, as ADR-0009 requires.
+
+Recovery hands the bytes back before it replays the journal tail. The translator numbers
+the tail from them and drops events the topics already hold, as ADR-0006 describes. A
+snapshot whose sequence numbers are ahead of a topic stops startup: the topic lost events
+the snapshot counts as published, and the journal that could rebuild them may be gone.
 
 ### What the snapshot holds
 
@@ -143,6 +148,4 @@ that turns on transactions would break it without touching the engine.
 - Journal segments: the head of a file cannot be cut, so the journal has to become
   several files before any of it can be deleted.
 - The rule for deleting segments and old snapshots.
-- Recovery from a snapshot in the matching service: restoring the feed sequence numbers
-  and what the translator republishes.
 - What makes the request: an operator, a record count, or both.

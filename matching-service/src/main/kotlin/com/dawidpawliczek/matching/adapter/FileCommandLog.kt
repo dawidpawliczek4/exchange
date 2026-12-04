@@ -10,8 +10,9 @@ import java.util.function.Consumer
 import java.util.zip.CRC32
 
 class FileCommandLog(
-    private val path: Path = Path.of("journal.bin"),
+    dir: Path,
 ) : CommandLog {
+    private val path = Files.createDirectories(dir).resolve("journal.bin")
     private val channel: FileChannel =
         FileChannel.open(
             path,
@@ -60,7 +61,7 @@ class FileCommandLog(
         }
     }
 
-    fun close() = channel.close()
+    override fun close() = channel.close()
 
     private fun crc(data: ByteArray): Int {
         val crc = CRC32()

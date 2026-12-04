@@ -111,7 +111,8 @@ closes: the WAL synced and the producer never flushed. The test opens an order s
 the same journal with sinks that only record, and submits commands at the offsets they
 occupy. A real service restarted on that journal must then publish exactly the recorded
 events. They must match byte for byte, follow what the first run published and repeat
-nothing.
+nothing. A third test takes a checkpoint in that order service before the lost commands.
+The restarted service then starts from the snapshot and publishes the same feeds.
 
 Trade tests seed deposits first. An NSF case asserts the rejection lands on the account
 stream under the user's key, and no trade is published. A crossing pair asserts each

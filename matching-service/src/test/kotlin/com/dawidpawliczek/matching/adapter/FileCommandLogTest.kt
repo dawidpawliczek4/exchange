@@ -17,8 +17,8 @@ class FileCommandLogTest {
 
     private fun payload(seed: Int): ByteArray = ByteArray(16) { (seed + it).toByte() }
 
-    private fun replayAll(path: Path): List<ByteArray> {
-        val log = FileCommandLog(path)
+    private fun replayAll(): List<ByteArray> {
+        val log = FileCommandLog(dir)
         val entries = mutableListOf<ByteArray>()
         log.replay { entries.add(it) }
         log.close()
@@ -27,20 +27,20 @@ class FileCommandLogTest {
 
     @Test
     fun appendAndReplayRoundTrip() {
-        val log = FileCommandLog(journal())
+        val log = FileCommandLog(dir)
         val payloads = listOf(payload(0), payload(50), payload(100))
         payloads.forEach { log.append(it) }
         log.sync()
         log.close()
 
-        val replayed = replayAll(journal())
+        val replayed = replayAll()
         assertEquals(3, replayed.size)
         payloads.zip(replayed).forEach { (expected, actual) -> assertEquals(expected.toList(), actual.toList()) }
     }
 
     @Test
     fun replayStopsAtCorruptedFrame() {
-        val log = FileCommandLog(journal())
+        val log = FileCommandLog(dir)
         repeat(3) { log.append(payload(it * 50)) }
         log.sync()
         log.close()
@@ -51,7 +51,7 @@ class FileCommandLogTest {
             ch.write(ByteBuffer.wrap(byteArrayOf(-1)), thirdPayloadStart)
         }
 
-        val replayed = replayAll(journal())
+        val replayed = replayAll()
         assertEquals(2, replayed.size)
         assertEquals(payload(0).toList(), replayed[0].toList())
         assertEquals(payload(50).toList(), replayed[1].toList())
@@ -59,7 +59,7 @@ class FileCommandLogTest {
 
     @Test
     fun replayStopsAtTruncatedTail() {
-        val log = FileCommandLog(journal())
+        val log = FileCommandLog(dir)
         repeat(3) { log.append(payload(it * 50)) }
         log.sync()
         log.close()
@@ -69,23 +69,23 @@ class FileCommandLogTest {
             ch.truncate(2 * frameSize + 5)
         }
 
-        val replayed = replayAll(journal())
+        val replayed = replayAll()
         assertEquals(2, replayed.size)
     }
 
     @Test
     fun syncCloseReopenReplays() {
-        val log = FileCommandLog(journal())
+        val log = FileCommandLog(dir)
         repeat(3) { log.append(payload(it * 50)) }
         log.sync()
         log.close()
 
-        val reopened = FileCommandLog(journal())
+        val reopened = FileCommandLog(dir)
         reopened.append(payload(200))
         reopened.sync()
         reopened.close()
 
-        val replayed = replayAll(journal())
+        val replayed = replayAll()
         assertEquals(4, replayed.size)
         assertEquals(payload(200).toList(), replayed[3].toList())
         assertEquals(4L * (8 + 16), Files.size(journal()))

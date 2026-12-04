@@ -20,9 +20,12 @@ import com.dawidpawliczek.contracts.event.OrderFilled
 import com.dawidpawliczek.contracts.event.OrderRejected
 import com.dawidpawliczek.contracts.event.TradeEvent
 import com.dawidpawliczek.engine.application.OrderService
-import com.dawidpawliczek.engine.ports.NoSnapshotStore
+import com.dawidpawliczek.engine.fact.Fact
+import com.dawidpawliczek.engine.ports.CommandLog
+import com.dawidpawliczek.engine.ports.EngineOutput
 import com.dawidpawliczek.matching.adapter.FeedTranslator
-import com.dawidpawliczek.matching.adapter.FileCommandLog
+import com.dawidpawliczek.matching.adapter.FileCommandSegmentedLog
+import com.dawidpawliczek.matching.adapter.FileSnapshotStore
 import org.apache.kafka.clients.admin.Admin
 import org.apache.kafka.clients.admin.NewTopic
 import org.apache.kafka.clients.consumer.ConsumerConfig
@@ -74,7 +77,8 @@ class MatchingRunnerIntegrationTest {
         }
     }
 
-    private fun produceCommands(vararg commands: Command) {
+    // Appends the commands to the commands topic and returns the offset each one got.
+    private fun produceCommands(vararg commands: Command): List<Long> =
         KafkaProducer<String, ByteArray>(
             Properties().apply {
                 put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, kafka.bootstrapServers)
@@ -82,12 +86,10 @@ class MatchingRunnerIntegrationTest {
                 put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, ByteArraySerializer::class.java.name)
             },
         ).use { producer ->
-            for (command in commands) {
-                producer.send(ProducerRecord(Topics.COMMANDS, CommandCodec.encode(command))).get()
-            }
+            commands.map { producer.send(ProducerRecord(Topics.COMMANDS, CommandCodec.encode(it))).get().offset() }
         }
-    }
 
+    // The offset the service has committed: the next command it would read after a restart.
     private fun committedOffset(): Long? =
         admin().use {
             it
@@ -171,81 +173,154 @@ class MatchingRunnerIntegrationTest {
 
     private var nextClientOrderId = 1L
 
+    // User 1 is the seller in every test.
     private fun sell(
         price: Long,
         quantity: Long,
     ) = PlaceOrderCommand(1, nextClientOrderId++, Side.SELL, price, false, quantity)
 
+    // User 2 is the buyer in every test.
     private fun buy(
         price: Long,
         quantity: Long,
     ) = PlaceOrderCommand(2, nextClientOrderId++, Side.BUY, price, false, quantity)
 
+    // Funds both sides: user 1 gets base to sell, user 2 gets quote to buy with.
     private fun seeds() =
         arrayOf<Command>(
             DepositCommand(1, 1, Asset.BASE, 1_000_000),
             DepositCommand(2, 1, Asset.QUOTE, 1_000_000),
         )
 
-    @Test
-    fun noDuplicatesAfterLostCommit() {
-        createTopics()
-        val journal = dir.resolve("journal.bin")
-        produceCommands(*seeds(), sell(100, 5), sell(101, 5), buy(100, 5))
+    // What a run publishes for seeds(), sell(100, 5), buy(100, 5), the start of both crash tests.
+    // Market feed: the sell resting, then the trade.
+    private val firstRunMarketEvents = 2
 
-        MatchingRunner(kafka.bootstrapServers, journal).use { runner ->
+    // Account feed: 2 per deposit, 2 for the resting sell, 7 for the crossing buy.
+    private val firstRunAccountEvents = 2 * 2 + 2 + 7
+
+    // Runs a matching service on the test's data directory for the length of the block.
+    private fun withRunner(block: (MatchingRunner) -> Unit) =
+        MatchingRunner(kafka.bootstrapServers, dir).use { runner ->
             runner.start()
-            awaitUntil("runner1 processed offsets 0..4") { runner.lastSourceOffset() == 4L }
+            block(runner)
         }
 
+    // Waits until the service has processed and committed every command below the offset.
+    private fun awaitCommitted(offset: Long) = awaitUntil("committed offset $offset") { committedOffset() == offset }
+
+    // Simulates a commit that never reached Kafka: the consumer group is back at the first command.
+    private fun loseTheOffsetCommit() {
         admin().use {
             it
                 .alterConsumerGroupOffsets("matching", mapOf(commandsPartition to OffsetAndMetadata(0)))
                 .all()
                 .get()
         }
+    }
 
-        MatchingRunner(kafka.bootstrapServers, journal).use { runner ->
-            runner.start()
+    // Opens the journal the service writes, with the adapter the service uses.
+    private fun openJournal(): CommandLog = FileCommandSegmentedLog(dir.resolve("journal"))
+
+    private data class LostEvents(
+        val market: List<MarketEvent>,
+        val account: List<AccountEvent>,
+    )
+
+    // Simulates a service that journals the commands and dies before its producer flushes.
+    // The commands reach Kafka and the journal; their events are recorded here and never sent.
+    // It must follow the first run described at firstRunMarketEvents. With checkpointFirst the
+    // simulated service stores a snapshot before it takes the commands.
+    private fun crashBeforeFlush(
+        vararg commands: Command,
+        checkpointFirst: Boolean = false,
+    ): LostEvents {
+        val offsets = produceCommands(*commands)
+        val lostMarket = mutableListOf<MarketEvent>()
+        val lostAccount = mutableListOf<AccountEvent>()
+        // The translator drops what the first run published, so only the new events are recorded.
+        val translator = FeedTranslator(firstRunMarketEvents.toLong(), firstRunAccountEvents.toLong())
+        val recording =
+            object : EngineOutput {
+                override fun emit(
+                    timestamp: Long,
+                    facts: List<Fact>,
+                ) {
+                    val translated = translator.translate(timestamp, facts)
+                    lostMarket.addAll(translated.market)
+                    lostAccount.addAll(translated.account)
+                }
+
+                override fun checkpoint(): ByteArray = translator.snapshotState()
+            }
+        val journal = openJournal()
+        val service = OrderService(journal, recording, FileSnapshotStore(dir.resolve("snapshots")))
+        if (checkpointFirst) service.requestCheckpoint().join()
+        commands.zip(offsets).forEach { (command, offset) -> service.submit(command, offset).join() }
+        service.close()
+        journal.close()
+        return LostEvents(lostMarket, lostAccount)
+    }
+
+    // A lost offset commit makes Kafka redeliver commands, and no redelivered command trades twice.
+    @Test
+    fun noDuplicatesAfterLostCommit() {
+        // given: two deposits and three orders at offsets 0..4, journaled by a first run
+        createTopics()
+        produceCommands(*seeds(), sell(100, 5), sell(101, 5), buy(100, 5))
+        withRunner { runner ->
+            awaitUntil("first run journaled offset 4") { runner.lastSourceOffset() == 4L }
+        }
+
+        // when: the commit is lost and a second run starts on the same journal
+        loseTheOffsetCommit()
+        withRunner { runner ->
+            // one more order, at offset 5, shows the second run still takes new commands
             produceCommands(buy(101, 5))
-            awaitUntil("runner2 committed offset 6") { committedOffset() == 6L }
+            awaitCommitted(6)
             assertEquals(5L, runner.lastSourceOffset())
         }
 
-        val trades = readAllTrades()
+        // then: each cross traded once. Order ids count from 0 in acceptance order:
+        // the sells are 0 and 1, the first run's buy is 2, the second run's buy is 3.
         assertEquals(
             listOf(
                 Fill(0, 2, Side.BUY, 100, 5),
                 Fill(1, 3, Side.BUY, 101, 5),
             ),
-            trades,
+            readAllTrades(),
         )
     }
 
+    // A service with an empty journal reads the commands topic from its beginning.
     @Test
     fun startsFromEarliestWhenWalEmpty() {
+        // given: four commands, offsets 0..3, produced before any service ran
         createTopics()
         produceCommands(*seeds(), sell(100, 5), buy(100, 5))
 
-        MatchingRunner(kafka.bootstrapServers, dir.resolve("journal.bin")).use { runner ->
-            runner.start()
-            awaitUntil("runner committed offset 4") { committedOffset() == 4L }
+        // when: the service starts for the first time
+        withRunner { runner ->
+            // then: it processed all four, so the next offset to read is 4
+            awaitCommitted(4)
             assertEquals(3L, runner.lastSourceOffset())
         }
 
+        // and: the sell, order 0, traded with the buy, order 1
         assertEquals(listOf(Fill(0, 1, Side.BUY, 100, 5)), readAllTrades())
     }
 
+    // A deposit goes to the account feed under the user's key: the acceptance, then the new balance.
     @Test
     fun depositReachesAccountTopicKeyedByUser() {
+        // given: one deposit for user 42
         createTopics()
         produceCommands(DepositCommand(42, 314, Asset.QUOTE, 1000))
 
-        MatchingRunner(kafka.bootstrapServers, dir.resolve("journal.bin")).use { runner ->
-            runner.start()
-            awaitUntil("runner committed offset 1") { committedOffset() == 1L }
-        }
+        // when: the service processes it
+        withRunner { awaitCommitted(1) }
 
+        // then: two account events keyed "42", numbered 1 and 2
         val records = readAllAccountEvents()
         assertEquals(2, records.size)
         val (key, event) = records.first()
@@ -259,32 +334,37 @@ class MatchingRunnerIntegrationTest {
         assertEquals("42" to BalanceChanged(2, accepted.timestamp(), 42, Asset.QUOTE, 1000, 0), records.last())
     }
 
+    // An accepted order goes to the account feed under its owner's key.
     @Test
     fun acceptedOrderReachesAccountTopicKeyedByUser() {
+        // given: user 1 deposits base and places a sell with client order id 77
         createTopics()
         produceCommands(DepositCommand(1, 1, Asset.BASE, 10), PlaceOrderCommand(1, 77, Side.SELL, 100, false, 5))
 
-        MatchingRunner(kafka.bootstrapServers, dir.resolve("journal.bin")).use { runner ->
-            runner.start()
-            awaitUntil("runner committed offset 2") { committedOffset() == 2L }
-        }
+        // when: the service processes both
+        withRunner { awaitCommitted(2) }
 
+        // then: the acceptance is keyed "1". It is account event 3, after the deposit's two,
+        // and the order gets id 0 as the first order the engine accepted.
         val (key, event) = readAllAccountEvents().single { it.second is OrderAccepted }
         assertEquals("1", key)
         assertEquals(OrderAccepted(3, event.timestamp(), 1, 77, 0, Side.SELL, 100, false, 5), event)
     }
 
+    // A trade is private on the account feed: each party gets its own fill, maker first,
+    // then both parties' balance changes.
     @Test
     fun tradeFillsAndRebalancesBothPartiesPrivatelyKeyedByUser() {
+        // given: both users funded, user 1's sell resting at 100
+        // when: user 2's buy crosses it
         createTopics()
         produceCommands(*seeds(), sell(100, 5), buy(100, 5))
+        withRunner { awaitCommitted(4) }
 
-        MatchingRunner(kafka.bootstrapServers, dir.resolve("journal.bin")).use { runner ->
-            runner.start()
-            awaitUntil("runner committed offset 4") { committedOffset() == 4L }
-        }
-
+        // then: the buy produced account events 7..13, each under its user's key.
+        // Events 1..6 came before it: 2 per deposit and 2 for the resting sell.
         val events = readAllAccountEvents()
+        val beforeTheBuy = 6
         val timestamp = events.last().second.timestamp()
         assertEquals(
             listOf(
@@ -296,20 +376,21 @@ class MatchingRunnerIntegrationTest {
                 "1" to BalanceChanged(12, timestamp, 1, Asset.QUOTE, 500, 0),
                 "1" to BalanceChanged(13, timestamp, 1, Asset.BASE, 1_000_000 - 5, 0),
             ),
-            events.drop(6),
+            events.drop(beforeTheBuy),
         )
     }
 
+    // An order its user cannot pay for is rejected on the account feed and never trades.
     @Test
     fun nsfOrderEmitsOrderRejectedOnAccountTopic() {
+        // given: a buy from user 2, who has no deposit
         createTopics()
         produceCommands(buy(100, 5))
 
-        MatchingRunner(kafka.bootstrapServers, dir.resolve("journal.bin")).use { runner ->
-            runner.start()
-            awaitUntil("runner committed offset 1") { committedOffset() == 1L }
-        }
+        // when: the service processes it
+        withRunner { awaitCommitted(1) }
 
+        // then: no trade, and one rejection keyed "2"
         assertEquals(emptyList<Fill>(), readAllTrades())
         val records = readAllAccountEvents()
         assertEquals(1, records.size)
@@ -319,46 +400,32 @@ class MatchingRunnerIntegrationTest {
         assertEquals(2L, rejected.userId())
     }
 
+    // Events a crash loses between the journal sync and the producer flush are published
+    // after the restart: once, in order, identical to what the crashed run produced.
     @Test
     fun recoveryRepublishesEventsLostBetweenWalSyncAndProducerFlush() {
+        // given: a first run that journals and publishes two deposits and one cross, offsets 0..3
         createTopics()
-        val journal = dir.resolve("journal.bin")
         produceCommands(*seeds(), sell(100, 5), buy(100, 5))
+        withRunner { awaitCommitted(4) }
 
-        MatchingRunner(kafka.bootstrapServers, journal).use { runner ->
-            runner.start()
-            awaitUntil("runner1 committed offset 4") { committedOffset() == 4L }
-        }
-
+        // when: a second cross and an order from unfunded user 3 are journaled at offsets 4..6
+        // and the service dies before publishing their events
         val broke = PlaceOrderCommand(3, 1, Side.BUY, 100, false, 1)
-        produceCommands(sell(101, 5), buy(101, 5), broke)
-        val neverFlushedMarket = mutableListOf<MarketEvent>()
-        val neverFlushedAccount = mutableListOf<AccountEvent>()
-        val log = FileCommandLog(journal)
-        val translator = FeedTranslator(2, 13)
-        val crashed =
-            OrderService(log, { timestamp, facts ->
-                val translated = translator.translate(timestamp, facts)
-                neverFlushedMarket.addAll(translated.market)
-                neverFlushedAccount.addAll(translated.account)
-            }, NoSnapshotStore())
-        crashed.submit(sell(101, 5), 4).join()
-        crashed.submit(buy(101, 5), 5).join()
-        crashed.submit(broke, 6).join()
-        crashed.close()
-        log.close()
-        assertEquals(2, neverFlushedMarket.size)
-        assertEquals(10, neverFlushedAccount.size)
+        val lost = crashBeforeFlush(sell(101, 5), buy(101, 5), broke)
+        assertEquals(2, lost.market.size)
+        assertEquals(10, lost.account.size)
         assertEquals(listOf(Fill(0, 1, Side.BUY, 100, 5)), readAllTrades())
 
-        MatchingRunner(kafka.bootstrapServers, journal).use { runner ->
-            runner.start()
+        // and: the service restarts on that journal and takes one more order, at offset 7
+        withRunner { runner ->
             assertEquals(6L, runner.lastSourceOffset())
             produceCommands(sell(105, 1))
-            awaitUntil("runner2 committed offset 8") { committedOffset() == 8L }
+            awaitCommitted(8)
             assertEquals(7L, runner.lastSourceOffset())
         }
 
+        // then: the market feed is the first run's two events, the two lost ones, and the new sell resting
         val marketEvents = readAllMarketEvents()
         assertEquals((1L..5L).toList(), marketEvents.map { it.seq() })
         val added = marketEvents.first() as OrderAdded
@@ -368,18 +435,58 @@ class MatchingRunnerIntegrationTest {
             Fill(0, 1, Side.BUY, 100, 5),
             Fill(trade.makerOrderId(), trade.takerOrderId(), trade.takerSide(), trade.price(), trade.quantity()),
         )
-        assertEquals(neverFlushedMarket, marketEvents.drop(2).take(2))
+        assertEquals(lost.market, marketEvents.drop(firstRunMarketEvents).take(lost.market.size))
         val restedAfterRestart = marketEvents.last() as OrderAdded
         assertEquals(105L, restedAfterRestart.price())
         assertEquals(1L, restedAfterRestart.quantity())
 
+        // and: the account feed has no gap or repeat, and every event is under its user's key
         val accountEvents = readAllAccountEvents()
-        val placeAndTrade = listOf("2", "1", "2", "2", "2", "1", "1")
+        val deposits = listOf("1", "1", "2", "2")
+        // acceptance and reserved balance, both the seller's
+        val restingSell = listOf("1", "1")
+        // the buyer's acceptance, the maker's fill, the taker's fill, then two balances each
+        val crossingBuy = listOf("2", "1", "2", "2", "2", "1", "1")
+        val rejection = listOf("3")
         assertEquals(
-            listOf("1", "1", "2", "2", "1", "1") + placeAndTrade + listOf("1", "1") + placeAndTrade + listOf("3", "1", "1"),
+            deposits + restingSell + crossingBuy + restingSell + crossingBuy + rejection + restingSell,
             accountEvents.map { it.first },
         )
         assertEquals((1L..25L).toList(), accountEvents.map { it.second.seq() })
-        assertEquals(neverFlushedAccount, accountEvents.drop(13).take(10).map { it.second })
+        assertEquals(lost.account, accountEvents.drop(firstRunAccountEvents).take(lost.account.size).map { it.second })
+    }
+
+    // A service that restarts from a snapshot publishes the events lost after it,
+    // numbered on from the sequence numbers the snapshot holds.
+    @Test
+    fun recoveryFromASnapshotRepublishesEventsLostAfterIt() {
+        // given: a first run that journals and publishes two deposits and one cross, offsets 0..3
+        createTopics()
+        produceCommands(*seeds(), sell(100, 5), buy(100, 5))
+        withRunner { awaitCommitted(4) }
+
+        // when: the service takes a snapshot, journals a second cross at offsets 4..5
+        // and dies before publishing its events
+        val lost = crashBeforeFlush(sell(101, 5), buy(101, 5), checkpointFirst = true)
+        assertEquals(2, lost.market.size)
+        assertEquals(9, lost.account.size)
+
+        // and: the service restarts from the snapshot and takes one more order, at offset 6
+        withRunner { runner ->
+            assertEquals(5L, runner.lastSourceOffset())
+            produceCommands(sell(105, 1))
+            awaitCommitted(7)
+        }
+
+        // then: both feeds have no gap or repeat, and the lost events follow the first run's.
+        // Market: 2 from the first run, 2 lost, 1 for the new sell.
+        val marketEvents = readAllMarketEvents()
+        assertEquals((1L..5L).toList(), marketEvents.map { it.seq() })
+        assertEquals(lost.market, marketEvents.drop(firstRunMarketEvents).take(lost.market.size))
+
+        // Account: 13 from the first run, 9 lost, 2 for the new sell.
+        val accountEvents = readAllAccountEvents().map { it.second }
+        assertEquals((1L..24L).toList(), accountEvents.map { it.seq() })
+        assertEquals(lost.account, accountEvents.drop(firstRunAccountEvents).take(lost.account.size))
     }
 }

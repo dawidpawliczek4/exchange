@@ -149,7 +149,7 @@ port forwarded, drive the gateway as under Compose. `just down` deletes the clus
 | What                     | How                                                                |
 |--------------------------|--------------------------------------------------------------------|
 | everything under Compose | `just compose-reset`                                               |
-| the WAL in local dev     | delete `journal.bin` and `snapshot.bin`, then `just compose-reset` |
+| the WAL in local dev     | delete `journal` and `snapshots`, then `just compose-reset`        |
 | the kind cluster         | `just down`                                                        |
 
 Sequence numbers restart with an empty journal, while the topics and the account

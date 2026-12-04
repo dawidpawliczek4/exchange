@@ -7,8 +7,7 @@ fun main() {
     val runner =
         MatchingRunner(
             bootstrapServers = System.getenv("KAFKA_BOOTSTRAP_SERVERS") ?: "localhost:9092",
-            journalPath = dataDir.resolve("journal.bin"),
-            snapshotDir = dataDir,
+            dataDir = dataDir,
             heartbeatPath = Path.of("/tmp/alive"),
             metricsPort = 9400,
         )

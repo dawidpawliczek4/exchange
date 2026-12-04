@@ -461,9 +461,10 @@ book, the ledger, the order-id counter, the watermark and the journal position i
 checksummed snapshot. The snapshot store writes it under a temporary name, syncs it and
 renames it. A failed checkpoint fails its request and the writer keeps matching. Recovery
 loads the snapshot first and skips the journal records it covers. A snapshot that is
-unreadable, or that covers more records than the journal holds, stops startup. The matching
-service does not request checkpoints yet, and its output does not yet restore the feed
-sequence numbers from a snapshot.
+unreadable, or that covers more records than the journal holds, stops startup. The
+translator continues both feeds from the sequence numbers in the snapshot and still drops
+what the topics hold. A snapshot ahead of either topic stops startup. The matching service
+does not request checkpoints yet.
 
 This closes the crash window between the WAL sync and the producer flush. The watermark
 check in the order service covers redelivery inside one process lifetime. Recovery

@@ -8,4 +8,6 @@ public interface CommandLog {
     void sync();
 
     void replay(Consumer<byte[]> handler);
+
+    default void close() {}
 }

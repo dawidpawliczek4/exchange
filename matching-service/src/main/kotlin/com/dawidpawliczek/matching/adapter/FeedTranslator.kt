@@ -194,8 +194,27 @@ class FeedTranslator(
 
     fun snapshotState(): ByteArray =
         ByteBuffer
-            .allocate(16)
+            .allocate(STATE_SIZE)
             .putLong(marketSeq)
             .putLong(accountSeq)
             .array()
+
+    fun restoreState(state: ByteArray) {
+        check(state.size == STATE_SIZE) { "feed state holds ${state.size} bytes, expected $STATE_SIZE" }
+        val buffer = ByteBuffer.wrap(state)
+        val market = buffer.getLong()
+        val account = buffer.getLong()
+        check(market <= publishedMarketSeq) {
+            "snapshot is at market sequence $market, the topic ends at $publishedMarketSeq"
+        }
+        check(account <= publishedAccountSeq) {
+            "snapshot is at account sequence $account, the topic ends at $publishedAccountSeq"
+        }
+        marketSeq = market
+        accountSeq = account
+    }
+
+    private companion object {
+        const val STATE_SIZE = 16
+    }
 }

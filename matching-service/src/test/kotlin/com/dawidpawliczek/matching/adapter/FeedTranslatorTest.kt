@@ -26,6 +26,7 @@ import com.dawidpawliczek.engine.fact.Matched
 import com.dawidpawliczek.engine.fact.Rejected
 import com.dawidpawliczek.engine.fact.Rested
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.nio.ByteBuffer
@@ -235,5 +236,49 @@ class FeedTranslatorTest {
         assertEquals(16, state.remaining())
         assertEquals(1L, state.getLong())
         assertEquals(2L, state.getLong())
+    }
+
+    @Test
+    fun restoredStateContinuesBothSequences() {
+        val source = FeedTranslator(0, 0)
+        source.translate(ts, listOf(Matched(1, 7, 11, 3, 9, 42, Side.BUY, 100, 5)))
+        val restored = FeedTranslator(1, 2)
+
+        restored.restoreState(source.snapshotState())
+        val translated = restored.translate(ts, listOf(Cancelled(4, 9, 43, Side.SELL, 100, 3)))
+
+        assertEquals(listOf(OrderDeleted(2, ts, 4)), translated.market)
+        assertEquals(listOf(OrderCancelled(3, ts, 9, 43, 4, 3)), translated.account)
+    }
+
+    @Test
+    fun restoredTranslatorStillDropsWhatTheTopicsHold() {
+        val source = FeedTranslator(0, 0)
+        source.translate(ts, listOf(Matched(1, 7, 11, 3, 9, 42, Side.BUY, 100, 5)))
+        val restored = FeedTranslator(2, 3)
+        restored.restoreState(source.snapshotState())
+
+        val first = restored.translate(ts, listOf(Cancelled(4, 9, 43, Side.SELL, 100, 3)))
+        val second = restored.translate(ts, listOf(Cancelled(5, 9, 44, Side.SELL, 100, 3)))
+
+        assertTrue(first.market.isEmpty())
+        assertTrue(first.account.isEmpty())
+        assertEquals(listOf(OrderDeleted(3, ts, 5)), second.market)
+        assertEquals(listOf(OrderCancelled(4, ts, 9, 44, 5, 3)), second.account)
+    }
+
+    @Test
+    fun stateOfTheWrongSizeIsRefused() {
+        assertThrows(IllegalStateException::class.java) { FeedTranslator(0, 0).restoreState(ByteArray(8)) }
+    }
+
+    @Test
+    fun stateAheadOfATopicIsRefused() {
+        val source = FeedTranslator(0, 0)
+        source.translate(ts, listOf(Matched(1, 7, 11, 3, 9, 42, Side.BUY, 100, 5)))
+        val state = source.snapshotState()
+
+        assertThrows(IllegalStateException::class.java) { FeedTranslator(0, 2).restoreState(state) }
+        assertThrows(IllegalStateException::class.java) { FeedTranslator(1, 1).restoreState(state) }
     }
 }

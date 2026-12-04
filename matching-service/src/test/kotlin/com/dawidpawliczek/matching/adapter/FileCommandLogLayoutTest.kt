@@ -23,7 +23,7 @@ class FileCommandLogLayoutTest {
         payload: String,
         layout: String,
     ) {
-        val log = FileCommandLog(journal())
+        val log = FileCommandLog(dir)
         log.append(HEX.parseHex(payload))
         log.sync()
         log.close()
@@ -40,7 +40,7 @@ class FileCommandLogLayoutTest {
     ) {
         Files.write(journal(), HEX.parseHex(pinned(layout)))
 
-        val log = FileCommandLog(journal())
+        val log = FileCommandLog(dir)
         val replayed = mutableListOf<String>()
         log.replay { replayed.add(HEX.formatHex(it)) }
         log.close()

@@ -47,5 +47,6 @@ and lives outside it.
 ## Format
 
 - Markdown tables column-aligned, headings in sentence case, no emoji.
-- Code comments: none, except one line recording a decision the code cannot show.
+- Code comments: none, except one line recording a decision the code cannot show. A test
+  marks its given, when and then, and says where a number comes from.
 - Commit messages: Conventional Commits, one line, no body.

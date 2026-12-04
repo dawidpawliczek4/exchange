@@ -7,8 +7,9 @@ import com.dawidpawliczek.contracts.command.CommandCodec
 import com.dawidpawliczek.contracts.command.DepositCommand
 import com.dawidpawliczek.contracts.command.PlaceOrderCommand
 import com.dawidpawliczek.engine.application.OrderService
+import com.dawidpawliczek.engine.ports.CommandLog
 import com.dawidpawliczek.matching.adapter.FeedTranslator
-import com.dawidpawliczek.matching.adapter.FileCommandLog
+import com.dawidpawliczek.matching.adapter.FileCommandSegmentedLog
 import com.dawidpawliczek.matching.adapter.FileSnapshotStore
 import com.dawidpawliczek.matching.adapter.KafkaEngineOutput
 import com.dawidpawliczek.matching.adapter.KafkaFeedWatermark
@@ -37,8 +38,7 @@ import java.util.concurrent.CompletableFuture
 
 class MatchingRunner(
     private val bootstrapServers: String,
-    private val journalPath: Path,
-    private val snapshotDir: Path = journalPath.toAbsolutePath().parent,
+    private val dataDir: Path,
     private val heartbeatPath: Path? = null,
     private val metricsPort: Int? = null,
     private val groupId: String = "matching",
@@ -49,7 +49,7 @@ class MatchingRunner(
     private val commandsPartition = TopicPartition(Topics.COMMANDS, 0)
     private lateinit var producer: KafkaProducer<String, ByteArray>
     private lateinit var consumer: KafkaConsumer<String, ByteArray>
-    private lateinit var commandLog: FileCommandLog
+    private lateinit var commandLog: CommandLog
     private lateinit var orderService: OrderService
     private lateinit var registry: PrometheusMeterRegistry
     private lateinit var placeCounter: Counter
@@ -84,10 +84,10 @@ class MatchingRunner(
             )
         val publishedMarketSeq = KafkaFeedWatermark.lastPublishedSeq(bootstrapServers, Topics.EVENTS_MARKET)
         val publishedAccountSeq = KafkaFeedWatermark.lastPublishedSeq(bootstrapServers, Topics.EVENTS_ACCOUNT)
-        commandLog = FileCommandLog(journalPath)
+        commandLog = FileCommandSegmentedLog(dataDir.resolve("journal"))
         val translator = FeedTranslator(publishedMarketSeq, publishedAccountSeq)
         orderService =
-            OrderService(commandLog, KafkaEngineOutput(producer, translator), FileSnapshotStore(snapshotDir))
+            OrderService(commandLog, KafkaEngineOutput(producer, translator), FileSnapshotStore(dataDir.resolve("snapshots")))
         translator.recovered()
         producer.flush()
         registry = PrometheusMeterRegistry(PrometheusConfig.DEFAULT)

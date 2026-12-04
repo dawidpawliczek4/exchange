@@ -108,7 +108,7 @@ class TradeFlowE2eTest {
 
     @Test
     fun tradeFlowsFromOrderToWebSocket() {
-        MatchingRunner(kafka.bootstrapServers, dir.resolve("journal.bin")).use { runner ->
+        MatchingRunner(kafka.bootstrapServers, dir).use { runner ->
             runner.start()
 
             val tokens = register()
@@ -177,7 +177,7 @@ class TradeFlowE2eTest {
 
     @Test
     fun cancelsOrder() {
-        MatchingRunner(kafka.bootstrapServers, dir.resolve("journal.bin")).use { runner ->
+        MatchingRunner(kafka.bootstrapServers, dir).use { runner ->
             runner.start()
 
             val tokens = register()
@@ -255,7 +255,7 @@ class TradeFlowE2eTest {
             invocation.callRealMethod()
         }.`when`(tradeTape).record(anyList())
 
-        MatchingRunner(kafka.bootstrapServers, dir.resolve("journal.bin")).use { runner ->
+        MatchingRunner(kafka.bootstrapServers, dir).use { runner ->
             runner.start()
 
             val tokens = register()
