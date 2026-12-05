@@ -1,17 +1,17 @@
 package com.dawidpawliczek.matching.adapter
 
 import com.dawidpawliczek.engine.ports.CommandLog
-import java.nio.ByteBuffer
+import java.lang.System.Logger.Level
 import java.nio.channels.FileChannel
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardOpenOption
 import java.util.function.Consumer
-import java.util.zip.CRC32
 
 class FileCommandLog(
     dir: Path,
 ) : CommandLog {
+    private val log = System.getLogger(FileCommandLog::class.java.name)
     private val path = Files.createDirectories(dir).resolve("journal.bin")
     private val channel: FileChannel =
         FileChannel.open(
@@ -23,12 +23,7 @@ class FileCommandLog(
 
     @Synchronized
     override fun append(payload: ByteArray) {
-        val frame = ByteBuffer.allocate(4 + 4 + payload.size)
-        frame.putInt(payload.size)
-        frame.putInt(crc(payload))
-        frame.put(payload)
-        frame.flip()
-
+        val frame = frame(payload)
         while (frame.hasRemaining()) channel.write(frame)
     }
 
@@ -37,42 +32,15 @@ class FileCommandLog(
         channel.force(false)
     }
 
+    @Synchronized
     override fun replay(handler: Consumer<ByteArray>) {
-        if (Files.notExists(path)) return
-
-        FileChannel.open(path, StandardOpenOption.READ).use { ch ->
-            val header = ByteBuffer.allocate(8)
-            while (true) {
-                header.clear()
-                if (!ch.readFully(header)) break
-
-                header.flip()
-                val length = header.getInt()
-                val expectedCrc = header.getInt()
-
-                val payloadBuf = ByteBuffer.allocate(length)
-                if (!ch.readFully(payloadBuf)) break
-
-                val payload = payloadBuf.array()
-                if (crc(payload) != expectedCrc) break
-
-                handler.accept(payload)
-            }
+        val end = readFrames(path, handler)
+        val size = Files.size(path)
+        if (end < size) {
+            log.log(Level.WARNING, "journal $path has a torn tail: cutting ${size - end} bytes at offset $end")
+            truncateTo(path, end)
         }
     }
 
     override fun close() = channel.close()
-
-    private fun crc(data: ByteArray): Int {
-        val crc = CRC32()
-        crc.update(data)
-        return crc.value.toInt()
-    }
-
-    private fun FileChannel.readFully(buf: ByteBuffer): Boolean {
-        while (buf.hasRemaining()) {
-            if (read(buf) == -1) return false
-        }
-        return true
-    }
 }

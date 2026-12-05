@@ -95,8 +95,12 @@ balance assertion is the balance change in the command's facts.
 
 The WAL test writes a real journal into a temporary directory and then damages it on
 purpose. A flipped payload byte breaks the checksum, and a truncation tears the last frame.
-The assertions pin the replay contract: stop at the first corrupt or incomplete frame and
-keep everything before it. A layout test pins the frame to fixed bytes, with the standard
+The assertions pin the replay contract: stop at the first corrupt or incomplete frame, keep
+everything before it and cut the file there. A record appended after a damaged tail must
+survive the next replay. A zero-filled tail and a length past the end of the file count as
+damage. The segmented log test forces rotation with a two-frame segment limit. It holds
+the same contract for the last segment and expects a damaged earlier segment to stop
+replay with the file untouched. A layout test pins the frame to fixed bytes, with the standard
 CRC-32 check value as one fixture.
 
 ### Service integration

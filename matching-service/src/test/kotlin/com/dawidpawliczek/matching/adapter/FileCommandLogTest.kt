@@ -90,4 +90,84 @@ class FileCommandLogTest {
         assertEquals(payload(200).toList(), replayed[3].toList())
         assertEquals(4L * (8 + 16), Files.size(journal()))
     }
+
+    private fun threeRecords() {
+        val log = FileCommandLog(dir)
+        repeat(3) { log.append(payload(it * 50)) }
+        log.sync()
+        log.close()
+    }
+
+    private fun replayThenAppend(seed: Int) {
+        val log = FileCommandLog(dir)
+        log.replay { }
+        log.append(payload(seed))
+        log.sync()
+        log.close()
+    }
+
+    @Test
+    fun appendAfterATornTailSurvivesTheNextReplay() {
+        threeRecords()
+        FileChannel.open(journal(), StandardOpenOption.WRITE).use { it.truncate(2 * FRAME + 5) }
+
+        replayThenAppend(200)
+
+        assertEquals(
+            listOf(payload(0), payload(50), payload(200)).map { it.toList() },
+            replayAll().map { it.toList() },
+        )
+    }
+
+    @Test
+    fun appendAfterACorruptLastFrameSurvivesTheNextReplay() {
+        threeRecords()
+        FileChannel.open(journal(), StandardOpenOption.WRITE).use { ch ->
+            ch.write(ByteBuffer.wrap(byteArrayOf(-1)), 2 * FRAME + 8)
+        }
+
+        replayThenAppend(200)
+
+        assertEquals(
+            listOf(payload(0), payload(50), payload(200)).map { it.toList() },
+            replayAll().map { it.toList() },
+        )
+    }
+
+    @Test
+    fun replayCutsTheFileToTheLastGoodFrame() {
+        threeRecords()
+        FileChannel.open(journal(), StandardOpenOption.WRITE).use { it.truncate(2 * FRAME + 5) }
+
+        assertEquals(2, replayAll().size)
+        assertEquals(2 * FRAME, Files.size(journal()))
+    }
+
+    @Test
+    fun aZeroFilledTailIsNotReplayed() {
+        threeRecords()
+        Files.write(journal(), ByteArray(64), StandardOpenOption.APPEND)
+
+        assertEquals(3, replayAll().size)
+        assertEquals(3 * FRAME, Files.size(journal()))
+    }
+
+    @Test
+    fun aLengthPastTheEndOfTheFileIsATornTail() {
+        threeRecords()
+        val header =
+            ByteBuffer
+                .allocate(8)
+                .putInt(Int.MAX_VALUE)
+                .putInt(0)
+                .array()
+        Files.write(journal(), header, StandardOpenOption.APPEND)
+
+        assertEquals(3, replayAll().size)
+        assertEquals(3 * FRAME, Files.size(journal()))
+    }
+
+    companion object {
+        private const val FRAME = 8L + 16L
+    }
 }

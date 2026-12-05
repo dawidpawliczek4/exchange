@@ -219,8 +219,10 @@ The first byte is the record kind.
 
 Every record carries the Kafka offset of its command and the timestamp the writer sampled
 for it. An unknown kind fails loud. The WAL file frames each record with a length and a
-checksum, and replay stops at the first torn or corrupt frame. A partially written tail is
-therefore harmless. An incompatible format change means wiping the journal, since there is
+checksum, and replay stops at the first torn or corrupt frame. In the last segment replay
+cuts the file there, so the writer appends right after the last good record and a partially
+written tail is harmless. A bad frame in an earlier segment stops startup, because those
+records were synced. An incompatible format change means wiping the journal, since there is
 no production data to migrate ([resetting state](operations.md#resetting-state)).
 
 ## Matching service
