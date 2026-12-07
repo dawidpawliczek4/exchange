@@ -50,5 +50,7 @@ class FileCommandLog(
         return position
     }
 
+    override fun discardBefore(position: Long) { }
+
     override fun close() = channel.close()
 }

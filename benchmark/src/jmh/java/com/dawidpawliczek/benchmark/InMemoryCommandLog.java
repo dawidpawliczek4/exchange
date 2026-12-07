@@ -24,4 +24,7 @@ public final class InMemoryCommandLog implements CommandLog {
         }
         return entries.size();
     }
+
+    @Override
+    public void discardBefore(long position) {}
 }

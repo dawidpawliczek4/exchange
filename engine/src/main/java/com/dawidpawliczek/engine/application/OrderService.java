@@ -203,6 +203,11 @@ public final class OrderService {
                 engine.orderBook().bids(),
                 engine.orderBook().asks());
         snapshotStore.save(snapshot);
+        try {
+            commandLog.discardBefore(journalPosition);
+        } catch (RuntimeException e) {
+            log.log(Level.WARNING, "journal before position " + journalPosition + " was not discarded", e);
+        }
         return snapshot.length;
     }
 

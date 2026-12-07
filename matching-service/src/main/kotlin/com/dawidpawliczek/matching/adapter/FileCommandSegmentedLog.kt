@@ -51,10 +51,11 @@ class FileCommandSegmentedLog(
             "journal starts at position ${start(segments.first())}, replay was asked from $from"
         }
 
+        val first = holding(segments, from)
         var position = 0L
         segments.forEachIndexed { index, segment ->
+            if (index < first) return@forEachIndexed
             val last = index == segments.lastIndex
-            if (!last && start(segments[index + 1]) <= from) return@forEachIndexed
 
             position = start(segment)
             val end = readFrames(segment) { if (position++ >= from) handler.accept(it) }
@@ -72,6 +73,16 @@ class FileCommandSegmentedLog(
             }
         }
         return position
+    }
+
+    @Synchronized
+    override fun discardBefore(position: Long) {
+        val segments = segments()
+        val covered = segments.take(maxOf(holding(segments, position), 0))
+        covered.forEach { Files.delete(it) }
+        if (covered.isNotEmpty()) {
+            log.log(Level.INFO, "discarded ${covered.size} journal segments before position $position")
+        }
     }
 
     @Synchronized
@@ -95,6 +106,11 @@ class FileCommandSegmentedLog(
     }
 
     private fun segments(): List<Path> = dir.listDirectoryEntries("*.log").filter { it.isRegularFile() }.sorted()
+
+    private fun holding(
+        segments: List<Path>,
+        position: Long,
+    ): Int = segments.indexOfLast { start(it) <= position }
 
     private fun start(segment: Path): Long = segment.nameWithoutExtension.toLong()
 

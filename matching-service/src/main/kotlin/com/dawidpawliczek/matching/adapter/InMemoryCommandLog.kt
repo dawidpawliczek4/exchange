@@ -24,4 +24,6 @@ class InMemoryCommandLog : CommandLog {
         entries.drop(from.toInt()).forEach { handler.accept(it.copyOf()) }
         return entries.size.toLong()
     }
+
+    override fun discardBefore(position: Long) { }
 }

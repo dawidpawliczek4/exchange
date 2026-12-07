@@ -137,6 +137,57 @@ class OrderServiceCheckpointTest {
     }
 
     @Test
+    void checkpointDiscardsTheJournalBeforeTheSnapshotPosition() throws InterruptedException {
+        var log = new RecordingCommandLog();
+        var store = new RecordingSnapshotStore();
+        var service = serviceWithOneRestingSell(log, new RecordingOutput(), store);
+
+        service.requestCheckpoint().join();
+        service.close();
+
+        long covered = SnapshotCodec.decode(store.stored()).walPosition();
+        assertEquals(log.size(), covered);
+        assertEquals(List.of(covered), log.discardedBefore());
+    }
+
+    @Test
+    void aFailedDiscardStillCompletesTheCheckpoint() throws InterruptedException {
+        var log = new RecordingCommandLog();
+        var store = new RecordingSnapshotStore();
+        var output = new RecordingOutput();
+        var service = new OrderService(log, output, store);
+        seed(service, 0, 7);
+        output.drainAll();
+        log.failDiscards(true);
+
+        service.requestCheckpoint().join();
+
+        assertNotNull(store.stored());
+        submit(service, sell(7, 1, 100, 5), 10);
+        assertEquals(
+                List.of(
+                        new Accepted(0, 7, 1, Side.SELL, 100, false, 5),
+                        new Rested(0, 7, 1, Side.SELL, 100, 5),
+                        new BalanceChanged(7, Asset.BASE, SEED - 5, 5)),
+                output.drainAll());
+        service.close();
+    }
+
+    @Test
+    void aFailedSnapshotDiscardsNothing() throws InterruptedException {
+        var log = new RecordingCommandLog();
+        var store = new RecordingSnapshotStore();
+        var service = serviceWithOneRestingSell(log, new RecordingOutput(), store);
+        store.failSaves(true);
+
+        var failed = service.requestCheckpoint();
+
+        assertThrows(CompletionException.class, failed::join);
+        assertEquals(List.of(), log.discardedBefore());
+        service.close();
+    }
+
+    @Test
     void appendsCarryThePositionAcrossARestart() throws InterruptedException {
         var log = new RecordingCommandLog();
         var store = new RecordingSnapshotStore();

@@ -73,7 +73,7 @@ Identical replay is asserted once: write with a ticking clock, recover with a co
 and compare the timestamps. Determinism is asserted by recovering two services from copies
 of one log.
 
-Checkpoint tests hold the shell to four promises, one test each, against an in-memory
+Checkpoint tests hold the shell to these promises, one test each, against an in-memory
 snapshot store.
 
 | Promise                                                           | How it is asserted                                                               |
@@ -82,6 +82,9 @@ snapshot store.
 | a failed checkpoint fails its request and matching continues      | a store that fails its save                                                      |
 | a snapshot that does not match the journal stops startup          | a flipped bit, then an intact snapshot on an empty journal                       |
 | one request at a time, and every request completes                | a store that blocks its save, closed mid-checkpoint                              |
+| a checkpoint discards the journal before the snapshot's position  | the log records one call, with the position decoded from the stored snapshot     |
+| a failed discard still completes the checkpoint                   | a log that fails its discard, then a probe                                       |
+| a failed snapshot discards nothing                                | a store that fails its save, the log records no call                             |
 
 One nested group bypasses the queue and processes hand-built batches. It covers mixed
 batches that one-command-at-a-time submission never produces. A test waits by joining the
@@ -102,8 +105,15 @@ damage. The segmented log test forces rotation with a three-frame segment limit.
 the same contract for the last segment and expects a damaged earlier segment to stop
 replay with the file untouched. It also pins the segment names to the position of their
 first record, a replay that starts inside a segment or on a boundary without reading the
-segments before it, and a missing segment stopping replay. A layout test pins the frame to fixed bytes, with the standard
-CRC-32 check value as one fixture.
+segments before it, and a missing segment stopping replay. Discarding is pinned by the
+file names left behind: a position inside a segment and one on a boundary both keep that
+segment, and the last segment survives any position. A layout test pins the frame to fixed
+bytes, with the standard CRC-32 check value as one fixture.
+
+One test runs the order service on the file journal and the file snapshot store, with no
+broker. It takes a checkpoint between two groups of commands, restarts on the directory
+the checkpoint trimmed and takes a second snapshot. That snapshot must equal, byte for
+byte, the one from a run that took the same commands with no checkpoint in between.
 
 ### Service integration
 
@@ -233,6 +243,7 @@ store's signed-in state goes stale.
 | single-writer semantics: WAL order, batching, ids, recovery | `OrderServiceTest`, with probes                    |
 | checkpoints and recovery from a snapshot                    | `OrderServiceCheckpointTest`, with probes          |
 | a WAL, snapshot store or sink implementation                | an adapter test beside it, real I/O                |
+| the journal and the snapshot store working together         | `CheckpointOnFilesTest`, real files, no broker     |
 | the Kafka loop: offsets, commits, redelivery                | `MatchingRunnerIntegrationTest`                    |
 | the HTTP contract, auth, validation                         | a gateway slice test with the mocked publisher     |
 | a projection in the gateway                                 | a gateway slice test with hand-built events        |

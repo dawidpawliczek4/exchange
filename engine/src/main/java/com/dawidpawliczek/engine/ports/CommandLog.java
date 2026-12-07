@@ -9,5 +9,7 @@ public interface CommandLog {
 
     long replay(long from, Consumer<byte[]> handler);
 
+    void discardBefore(long position);
+
     default void close() {}
 }

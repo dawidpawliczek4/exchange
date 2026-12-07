@@ -207,6 +207,64 @@ class FileCommandSegmentedLogTest {
         assertThrows(IllegalStateException::class.java) { replay() }
     }
 
+    private fun discardBefore(position: Long) {
+        val log = open()
+        log.discardBefore(position)
+        log.close()
+    }
+
+    @Test
+    fun discardBeforeRemovesTheSegmentsThatEndBeforeIt() {
+        write(0..6)
+
+        discardBefore(4)
+
+        assertEquals(listOf("00000000000000000003.log", "00000000000000000006.log"), segments().map { it.name })
+    }
+
+    @Test
+    fun discardBeforeASegmentBoundaryKeepsThatSegment() {
+        write(0..6)
+
+        discardBefore(3)
+
+        assertEquals(listOf("00000000000000000003.log", "00000000000000000006.log"), segments().map { it.name })
+    }
+
+    @Test
+    fun discardBeforeNeverRemovesTheLastSegment() {
+        write(0..6)
+
+        val log = open()
+        log.discardBefore(100)
+        log.append(7, payload(7))
+        log.sync()
+        log.close()
+
+        assertEquals(listOf("00000000000000000006.log"), segments().map { it.name })
+        assertEquals(Replayed(payloads(6..7), 8), replay(from = 6))
+    }
+
+    @Test
+    fun discardBeforeTheJournalStartRemovesNothing() {
+        write(0..6)
+
+        discardBefore(0)
+
+        assertEquals(3, segments().size)
+        assertEquals(Replayed(payloads(0..6), 7), replay())
+    }
+
+    @Test
+    fun replayAfterDiscardStartsFromTheSnapshotPosition() {
+        write(0..6)
+
+        discardBefore(4)
+
+        assertEquals(Replayed(payloads(4..6), 7), replay(from = 4))
+        assertThrows(IllegalStateException::class.java) { replay() }
+    }
+
     companion object {
         private const val FRAME = 8L + 16L
     }

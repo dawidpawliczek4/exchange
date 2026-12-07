@@ -200,7 +200,7 @@ matching service from committing offsets.
 
 | Port            | Role                                                                      |
 |-----------------|---------------------------------------------------------------------------|
-| `CommandLog`    | The WAL: append at a position, sync, replay from a position               |
+| `CommandLog`    | The WAL: append at a position, sync, replay from one, discard before one  |
 | `EngineOutput`  | Receives one command's timestamp and facts per call, live and in recovery |
 | `SnapshotStore` | Keeps the latest snapshot: save, load                                     |
 
@@ -225,8 +225,10 @@ writer starts a new segment once the current one reaches its size limit. In the 
 segment replay cuts the file at a bad frame, so the writer appends right after the last
 good record and a partially written tail is harmless. A bad frame in an earlier segment
 stops startup, because those records were synced. So does a segment that does not end
-where the next one starts. An incompatible format change means wiping the journal, since there is
-no production data to migrate ([resetting state](operations.md#resetting-state)).
+where the next one starts. A checkpoint deletes the segments that end before its
+snapshot's position; the last segment always stays. An incompatible format change means
+wiping the journal, since there is no production data to migrate
+([resetting state](operations.md#resetting-state)).
 
 ## Matching service
 

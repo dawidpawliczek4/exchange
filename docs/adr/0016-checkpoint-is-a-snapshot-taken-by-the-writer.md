@@ -3,9 +3,9 @@
 Status: proposed · Date: 2026-11-30
 
 The snapshot codec, the writer's checkpoint step, the snapshot store and recovery from a
-snapshot, feed sequence numbers included, exist. So do journal segments named by position.
-The second thread, the two generations and segment deletion do not. What is still
-undecided is listed as open at the end.
+snapshot, feed sequence numbers included, exist. So do journal segments named by position
+and their deletion after a checkpoint. The second thread does not. What is still undecided
+is listed as open at the end.
 
 ## Context
 
@@ -85,16 +85,15 @@ The engine hands the encoded snapshot to a snapshot store, a port like the comma
 engine therefore does no file I/O, and a simulation can replace the store and inject its
 faults. The file adapter lives in the matching service.
 
-A snapshot is one immutable file. It is written under a temporary name and synced, then
-renamed to its final name, and the directory is synced. The rename is atomic, so a crash
-leaves either the whole snapshot or none. The final name contains the journal position.
+One snapshot is kept, in a file with a fixed name. A new one is written under a temporary
+name and synced, then renamed over the old one, and the directory is synced. The rename is
+atomic, so a crash leaves either the new snapshot or the old one.
 
-Two generations stay on disk, and the journal is kept from the older one. Recovery takes
-the newest snapshot whose checksum holds, then the older one. With no snapshot file at all
-it replays the journal from its start. With a snapshot present and none readable, startup
-stops: once segments are deleted, the journal before the snapshot is gone and a replay from
-the start would rebuild a wrong state without an error. A snapshot that covers more records
-than the journal holds stops startup for the same reason. Temporary files are ignored.
+With no snapshot file recovery replays the journal from its start. An unreadable snapshot
+stops startup: the journal before it is deleted, so a replay from the start would rebuild
+a wrong state without an error. That state is then lost. The commands topic is not a
+backup, because nothing sets its retention. A snapshot that covers more records than the
+journal holds stops startup for the same reason. The temporary file is ignored.
 
 ### The journal position is the engine's own count
 
@@ -103,6 +102,12 @@ the position with every append. The journal names each segment after the positio
 first record, so recovery asks for a replay from the snapshot's position and the journal
 finds the segment by name. Replay returns the position past the last record, and the
 shell continues the count from there.
+
+Once a snapshot is stored, the writer tells the journal its position, and the journal
+deletes every segment that ends before it. The segment that holds the position stays
+whole, and so does the last segment, which the writer appends to. A deletion that fails is
+logged and the checkpoint still succeeds, because the next one deletes what was left.
+Recovery deletes nothing.
 
 The source offset could serve instead, since every journal record carries one. Today the
 two numbers coincide: the commands topic has one partition, every command gives exactly
@@ -127,10 +132,9 @@ that turns on transactions would break it without touching the engine.
 - Named sequence fields in the snapshot: the engine module would know the feeds exist.
 - The snapshot as an append-only log: a snapshot is valid only whole, and one file with
   one checksum behind a rename already gives that.
-- One generation: a snapshot that turns out unreadable leaves nothing, because the journal
-  before it is gone.
-- Three generations: a third copy on the same disk guards against almost nothing the
-  second does not.
+- Two generations on one disk: the second copy guards only against damage to one file on
+  a healthy disk, and it costs a journal twice as long and a choice of generation in
+  recovery. A copy on another machine guards against losing the disk. That is future work.
 
 ## Consequences
 
@@ -142,12 +146,13 @@ that turns on transactions would break it without touching the engine.
 - The output port gains an operation. Its default returns no state, so in-memory outputs
   in tests and benchmarks are unchanged.
 - A change to the engine's state is now also a snapshot format change. The version byte
-  makes an old snapshot fail loud, and the fallback is the journal.
+  makes an old snapshot fail loud. After the first checkpoint the journal is no fallback,
+  so a format change means wiping the data directory.
+- A checkpoint also pauses matching for the deletion of the covered segments.
 - Feed topics still grow without bound. Retention on the commands and account topics is
   configuration. The market topic also needs a book snapshot for late subscribers, which
   is out of scope.
 
 ## Open
 
-- The rule for deleting segments and old snapshots.
 - What makes the request: an operator, a record count, or both.
