@@ -2,7 +2,6 @@ package com.dawidpawliczek.engine.application;
 
 import com.dawidpawliczek.engine.ports.SnapshotStore;
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.util.Optional;
 
 final class RecordingSnapshotStore implements SnapshotStore {
@@ -19,7 +18,7 @@ final class RecordingSnapshotStore implements SnapshotStore {
     @Override
     public synchronized void save(byte[] snapshot) {
         if (failing) {
-            throw new UncheckedIOException(new IOException("disk full"));
+            OrderServiceFixtures.raise(new IOException("disk full"));
         }
         stored = snapshot.clone();
     }

@@ -23,6 +23,11 @@ final class OrderServiceFixtures {
         }
     }
 
+    @SuppressWarnings("unchecked")
+    static <E extends Throwable> void raise(Throwable failure) throws E {
+        throw (E) failure;
+    }
+
     static PlaceOrderCommand sell(long userId, long clientOrderId, long price, long quantity) {
         return new PlaceOrderCommand(userId, clientOrderId, Side.SELL, price, false, quantity);
     }

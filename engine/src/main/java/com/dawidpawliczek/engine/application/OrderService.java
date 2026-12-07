@@ -186,7 +186,7 @@ public final class OrderService {
                     "checkpoint at journal position " + journalPosition + ": " + size + " bytes in "
                             + millisSince(started) + " ms");
             request.complete(null);
-        } catch (RuntimeException e) {
+        } catch (Exception e) {
             checkpointRequest.set(null);
             log.log(Level.WARNING, "checkpoint at journal position " + journalPosition + " failed", e);
             request.completeExceptionally(e);
@@ -205,7 +205,7 @@ public final class OrderService {
         snapshotStore.save(snapshot);
         try {
             commandLog.discardBefore(journalPosition);
-        } catch (RuntimeException e) {
+        } catch (Exception e) {
             log.log(Level.WARNING, "journal before position " + journalPosition + " was not discarded", e);
         }
         return snapshot.length;
@@ -238,7 +238,7 @@ public final class OrderService {
         Snapshot snapshot;
         try {
             snapshot = SnapshotCodec.decode(stored.get());
-        } catch (RuntimeException e) {
+        } catch (Exception e) {
             throw new IllegalStateException("snapshot is unreadable", e);
         }
         output.restore(snapshot.outputState());

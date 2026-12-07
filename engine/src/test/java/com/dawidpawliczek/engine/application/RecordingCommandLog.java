@@ -2,7 +2,6 @@ package com.dawidpawliczek.engine.application;
 
 import com.dawidpawliczek.engine.ports.CommandLog;
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
@@ -36,7 +35,7 @@ final class RecordingCommandLog implements CommandLog {
     @Override
     public synchronized void discardBefore(long position) {
         if (failingDiscards) {
-            throw new UncheckedIOException(new IOException("segment is locked"));
+            OrderServiceFixtures.raise(new IOException("segment is locked"));
         }
         discardedBefore.add(position);
     }
