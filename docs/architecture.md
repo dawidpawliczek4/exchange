@@ -200,7 +200,7 @@ matching service from committing offsets.
 
 | Port            | Role                                                                      |
 |-----------------|---------------------------------------------------------------------------|
-| `CommandLog`    | The WAL: append, sync, replay                                             |
+| `CommandLog`    | The WAL: append at a position, sync, replay from a position               |
 | `EngineOutput`  | Receives one command's timestamp and facts per call, live and in recovery |
 | `SnapshotStore` | Keeps the latest snapshot: save, load                                     |
 
@@ -219,10 +219,13 @@ The first byte is the record kind.
 
 Every record carries the Kafka offset of its command and the timestamp the writer sampled
 for it. An unknown kind fails loud. The WAL file frames each record with a length and a
-checksum, and replay stops at the first torn or corrupt frame. In the last segment replay
-cuts the file there, so the writer appends right after the last good record and a partially
-written tail is harmless. A bad frame in an earlier segment stops startup, because those
-records were synced. An incompatible format change means wiping the journal, since there is
+checksum, and replay stops at the first torn or corrupt frame. The journal is a directory
+of segments, and each segment is named after the journal position of its first record. The
+writer starts a new segment once the current one reaches its size limit. In the last
+segment replay cuts the file at a bad frame, so the writer appends right after the last
+good record and a partially written tail is harmless. A bad frame in an earlier segment
+stops startup, because those records were synced. So does a segment that does not end
+where the next one starts. An incompatible format change means wiping the journal, since there is
 no production data to migrate ([resetting state](operations.md#resetting-state)).
 
 ## Matching service
@@ -462,7 +465,8 @@ on request, between two batches. It asks the output for its state and encodes th
 book, the ledger, the order-id counter, the watermark and the journal position into one
 checksummed snapshot. The snapshot store writes it under a temporary name, syncs it and
 renames it. A failed checkpoint fails its request and the writer keeps matching. Recovery
-loads the snapshot first and skips the journal records it covers. A snapshot that is
+loads the snapshot first and replays the journal from the snapshot's position, starting in
+the segment that holds it. Earlier segments are not read. A snapshot that is
 unreadable, or that covers more records than the journal holds, stops startup. The
 translator continues both feeds from the sequence numbers in the snapshot and still drops
 what the topics hold. A snapshot ahead of either topic stops startup. The matching service

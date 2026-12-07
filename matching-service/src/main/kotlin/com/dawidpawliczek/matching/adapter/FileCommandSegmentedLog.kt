@@ -22,45 +22,83 @@ class FileCommandSegmentedLog(
         dir.createDirectories()
     }
 
-    private var channel: FileChannel = open(segments().lastOrNull() ?: dir.resolve(fileName(0)))
+    private var channel: FileChannel? = segments().lastOrNull()?.let { open(it) }
 
     @Synchronized
-    override fun append(payload: ByteArray) {
+    override fun append(
+        position: Long,
+        payload: ByteArray,
+    ) {
         val frame = frame(payload)
-        while (frame.hasRemaining()) channel.write(frame)
-
-        if (channel.size() > maxSegmentBytes) {
-            sync()
-            close()
-            channel = open(dir.resolve(fileName(segments().last().nameWithoutExtension.toLong() + 1)))
-        }
+        val current = channel
+        val target = if (current == null || current.size() >= maxSegmentBytes) roll(position) else current
+        while (frame.hasRemaining()) target.write(frame)
     }
 
     @Synchronized
     override fun sync() {
-        channel.force(false)
+        channel?.force(false)
     }
 
     @Synchronized
-    override fun replay(handler: Consumer<ByteArray>) {
+    override fun replay(
+        from: Long,
+        handler: Consumer<ByteArray>,
+    ): Long {
         val segments = segments()
-        segments.forEachIndexed { index, segment ->
-            val end = readFrames(segment, handler)
-            val size = Files.size(segment)
-            if (end == size) return@forEachIndexed
-            check(index == segments.lastIndex) {
-                "journal segment $segment is damaged at offset $end and is not the last segment"
-            }
-            log.log(Level.WARNING, "journal segment $segment has a torn tail: cutting ${size - end} bytes at offset $end")
-            truncateTo(segment, end)
+        if (segments.isEmpty()) return 0
+        check(start(segments.first()) <= from) {
+            "journal starts at position ${start(segments.first())}, replay was asked from $from"
         }
+
+        var position = 0L
+        segments.forEachIndexed { index, segment ->
+            val last = index == segments.lastIndex
+            if (!last && start(segments[index + 1]) <= from) return@forEachIndexed
+
+            position = start(segment)
+            val end = readFrames(segment) { if (position++ >= from) handler.accept(it) }
+            val size = Files.size(segment)
+            if (last) {
+                if (end < size) {
+                    log.log(Level.WARNING, "journal segment $segment has a torn tail: cutting ${size - end} bytes at offset $end")
+                    truncateTo(segment, end)
+                }
+            } else {
+                check(end == size) { "journal segment $segment is damaged at offset $end and is not the last segment" }
+                check(position == start(segments[index + 1])) {
+                    "journal segment $segment ends at position $position, the next one starts at ${start(segments[index + 1])}"
+                }
+            }
+        }
+        return position
     }
 
-    override fun close() = channel.close()
+    @Synchronized
+    override fun close() {
+        channel?.close()
+    }
+
+    private fun roll(position: Long): FileChannel {
+        val previous = segments().lastOrNull()
+        check(previous == null || start(previous) < position) {
+            "journal segment $previous does not start before position $position"
+        }
+        channel?.let {
+            it.force(false)
+            it.close()
+        }
+        val next = open(dir.resolve(fileName(position)))
+        FileChannel.open(dir, StandardOpenOption.READ).use { it.force(true) }
+        channel = next
+        return next
+    }
 
     private fun segments(): List<Path> = dir.listDirectoryEntries("*.log").filter { it.isRegularFile() }.sorted()
 
-    private fun fileName(n: Long): String = n.toString().padStart(20, '0') + ".log"
+    private fun start(segment: Path): Long = segment.nameWithoutExtension.toLong()
+
+    private fun fileName(position: Long): String = position.toString().padStart(20, '0') + ".log"
 
     private fun open(path: Path): FileChannel =
         FileChannel.open(

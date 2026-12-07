@@ -3,11 +3,11 @@ package com.dawidpawliczek.engine.ports;
 import java.util.function.Consumer;
 
 public interface CommandLog {
-    void append(byte[] payload);
+    void append(long position, byte[] payload);
 
     void sync();
 
-    void replay(Consumer<byte[]> handler);
+    long replay(long from, Consumer<byte[]> handler);
 
     default void close() {}
 }

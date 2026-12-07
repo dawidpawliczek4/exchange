@@ -20,7 +20,7 @@ class FileCommandLogTest {
     private fun replayAll(): List<ByteArray> {
         val log = FileCommandLog(dir)
         val entries = mutableListOf<ByteArray>()
-        log.replay { entries.add(it) }
+        log.replay(0) { entries.add(it) }
         log.close()
         return entries
     }
@@ -29,7 +29,7 @@ class FileCommandLogTest {
     fun appendAndReplayRoundTrip() {
         val log = FileCommandLog(dir)
         val payloads = listOf(payload(0), payload(50), payload(100))
-        payloads.forEach { log.append(it) }
+        payloads.forEachIndexed { index, it -> log.append(index.toLong(), it) }
         log.sync()
         log.close()
 
@@ -41,7 +41,7 @@ class FileCommandLogTest {
     @Test
     fun replayStopsAtCorruptedFrame() {
         val log = FileCommandLog(dir)
-        repeat(3) { log.append(payload(it * 50)) }
+        repeat(3) { log.append(it.toLong(), payload(it * 50)) }
         log.sync()
         log.close()
 
@@ -60,7 +60,7 @@ class FileCommandLogTest {
     @Test
     fun replayStopsAtTruncatedTail() {
         val log = FileCommandLog(dir)
-        repeat(3) { log.append(payload(it * 50)) }
+        repeat(3) { log.append(it.toLong(), payload(it * 50)) }
         log.sync()
         log.close()
 
@@ -76,12 +76,12 @@ class FileCommandLogTest {
     @Test
     fun syncCloseReopenReplays() {
         val log = FileCommandLog(dir)
-        repeat(3) { log.append(payload(it * 50)) }
+        repeat(3) { log.append(it.toLong(), payload(it * 50)) }
         log.sync()
         log.close()
 
         val reopened = FileCommandLog(dir)
-        reopened.append(payload(200))
+        reopened.append(3, payload(200))
         reopened.sync()
         reopened.close()
 
@@ -93,15 +93,15 @@ class FileCommandLogTest {
 
     private fun threeRecords() {
         val log = FileCommandLog(dir)
-        repeat(3) { log.append(payload(it * 50)) }
+        repeat(3) { log.append(it.toLong(), payload(it * 50)) }
         log.sync()
         log.close()
     }
 
     private fun replayThenAppend(seed: Int) {
         val log = FileCommandLog(dir)
-        log.replay { }
-        log.append(payload(seed))
+        val end = log.replay(0) { }
+        log.append(end, payload(seed))
         log.sync()
         log.close()
     }
@@ -165,6 +165,19 @@ class FileCommandLogTest {
 
         assertEquals(3, replayAll().size)
         assertEquals(3 * FRAME, Files.size(journal()))
+    }
+
+    @Test
+    fun replayFromSkipsTheRecordsBeforeIt() {
+        threeRecords()
+
+        val log = FileCommandLog(dir)
+        val entries = mutableListOf<List<Byte>>()
+        val end = log.replay(2) { entries.add(it.toList()) }
+        log.close()
+
+        assertEquals(listOf(payload(100).toList()), entries)
+        assertEquals(3, end)
     }
 
     companion object {

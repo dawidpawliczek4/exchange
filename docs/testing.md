@@ -98,9 +98,11 @@ purpose. A flipped payload byte breaks the checksum, and a truncation tears the 
 The assertions pin the replay contract: stop at the first corrupt or incomplete frame, keep
 everything before it and cut the file there. A record appended after a damaged tail must
 survive the next replay. A zero-filled tail and a length past the end of the file count as
-damage. The segmented log test forces rotation with a two-frame segment limit. It holds
+damage. The segmented log test forces rotation with a three-frame segment limit. It holds
 the same contract for the last segment and expects a damaged earlier segment to stop
-replay with the file untouched. A layout test pins the frame to fixed bytes, with the standard
+replay with the file untouched. It also pins the segment names to the position of their
+first record, a replay that starts inside a segment or on a boundary without reading the
+segments before it, and a missing segment stopping replay. A layout test pins the frame to fixed bytes, with the standard
 CRC-32 check value as one fixture.
 
 ### Service integration

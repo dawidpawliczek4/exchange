@@ -24,7 +24,7 @@ class FileCommandLogLayoutTest {
         layout: String,
     ) {
         val log = FileCommandLog(dir)
-        log.append(HEX.parseHex(payload))
+        log.append(0, HEX.parseHex(payload))
         log.sync()
         log.close()
 
@@ -42,7 +42,7 @@ class FileCommandLogLayoutTest {
 
         val log = FileCommandLog(dir)
         val replayed = mutableListOf<String>()
-        log.replay { replayed.add(HEX.formatHex(it)) }
+        log.replay(0) { replayed.add(HEX.formatHex(it)) }
         log.close()
 
         assertEquals(listOf(payload), replayed)

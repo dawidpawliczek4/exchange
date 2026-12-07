@@ -7,14 +7,21 @@ class InMemoryCommandLog : CommandLog {
     private val entries = ArrayList<ByteArray>()
 
     @Synchronized
-    override fun append(payload: ByteArray) {
+    override fun append(
+        position: Long,
+        payload: ByteArray,
+    ) {
         entries.add(payload.copyOf())
     }
 
     override fun sync() { }
 
     @Synchronized
-    override fun replay(handler: Consumer<ByteArray>) {
-        entries.forEach { handler.accept(it.copyOf()) }
+    override fun replay(
+        from: Long,
+        handler: Consumer<ByteArray>,
+    ): Long {
+        entries.drop(from.toInt()).forEach { handler.accept(it.copyOf()) }
+        return entries.size.toLong()
     }
 }

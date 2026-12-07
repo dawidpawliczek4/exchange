@@ -16,54 +16,76 @@ class FileCommandSegmentedLogTest {
     @TempDir
     lateinit var dir: Path
 
-    private fun open() = FileCommandSegmentedLog(dir, maxSegmentBytes = 2 * FRAME)
+    private fun open() = FileCommandSegmentedLog(dir, maxSegmentBytes = 3 * FRAME)
 
-    private fun payload(seed: Int): ByteArray = ByteArray(16) { (seed + it).toByte() }
+    private fun payload(position: Int): ByteArray = ByteArray(16) { (position + it).toByte() }
 
     private fun segments(): List<Path> = dir.listDirectoryEntries("*.log").sorted()
 
-    private fun write(seeds: IntRange) {
+    private fun write(positions: IntRange) {
         val log = open()
-        seeds.forEach { log.append(payload(it)) }
+        positions.forEach { log.append(it.toLong(), payload(it)) }
         log.sync()
         log.close()
     }
 
-    private fun replayAll(): List<List<Byte>> {
+    private data class Replayed(
+        val entries: List<List<Byte>>,
+        val end: Long,
+    )
+
+    private fun replay(from: Long = 0): Replayed {
         val log = open()
         val entries = mutableListOf<List<Byte>>()
         try {
-            log.replay { entries.add(it.toList()) }
+            val end = log.replay(from) { entries.add(it.toList()) }
+            return Replayed(entries, end)
         } finally {
             log.close()
         }
-        return entries
     }
 
-    private fun replayThenAppend(seed: Int) {
-        val log = open()
-        log.replay { }
-        log.append(payload(seed))
-        log.sync()
-        log.close()
+    private fun payloads(positions: IntRange) = positions.map { payload(it).toList() }
+
+    private fun corrupt(
+        segment: Path,
+        offset: Long,
+    ) {
+        FileChannel.open(segment, StandardOpenOption.WRITE).use { it.write(ByteBuffer.wrap(byteArrayOf(-1)), offset) }
     }
 
-    private fun payloads(vararg seeds: Int) = seeds.map { payload(it).toList() }
+    private fun truncate(
+        segment: Path,
+        size: Long,
+    ) {
+        FileChannel.open(segment, StandardOpenOption.WRITE).use { it.truncate(size) }
+    }
 
     @Test
     fun appendAndReplayRoundTrip() {
-        write(1..2)
+        write(0..1)
 
-        assertEquals(payloads(1, 2), replayAll())
+        assertEquals(Replayed(payloads(0..1), 2), replay())
         assertEquals(1, segments().size)
     }
 
     @Test
-    fun rollsToANewSegmentPastTheSizeLimit() {
-        write(1..7)
+    fun noSegmentExistsBeforeTheFirstAppend() {
+        val log = open()
+        log.sync()
+        val end = log.replay(0) { }
+        log.close()
+
+        assertEquals(0, end)
+        assertEquals(emptyList<Path>(), segments())
+    }
+
+    @Test
+    fun aSegmentIsNamedAfterThePositionOfItsFirstRecord() {
+        write(0..6)
 
         assertEquals(
-            listOf("00000000000000000000.log", "00000000000000000001.log", "00000000000000000002.log"),
+            listOf("00000000000000000000.log", "00000000000000000003.log", "00000000000000000006.log"),
             segments().map { it.name },
         )
         assertEquals(listOf(3 * FRAME, 3 * FRAME, FRAME), segments().map { Files.size(it) })
@@ -71,62 +93,118 @@ class FileCommandSegmentedLogTest {
 
     @Test
     fun replayReadsEverySegmentInOrder() {
-        write(1..7)
+        write(0..6)
 
-        assertEquals(payloads(1, 2, 3, 4, 5, 6, 7), replayAll())
+        assertEquals(Replayed(payloads(0..6), 7), replay())
+    }
+
+    @Test
+    fun replayFromTheMiddleOfASegment() {
+        write(0..6)
+
+        assertEquals(Replayed(payloads(4..6), 7), replay(from = 4))
+    }
+
+    @Test
+    fun replayFromASegmentBoundary() {
+        write(0..6)
+
+        assertEquals(Replayed(payloads(3..6), 7), replay(from = 3))
+    }
+
+    @Test
+    fun replayFromTheEndGivesNothing() {
+        write(0..6)
+
+        assertEquals(Replayed(emptyList(), 7), replay(from = 7))
+    }
+
+    @Test
+    fun replayFromDoesNotReadTheSegmentsBeforeIt() {
+        write(0..6)
+        corrupt(segments().first(), FRAME + 8)
+
+        assertEquals(Replayed(payloads(3..6), 7), replay(from = 3))
     }
 
     @Test
     fun reopenAppendsToTheLastSegment() {
-        write(1..4)
+        write(0..3)
 
-        write(5..5)
+        write(4..4)
 
         assertEquals(2, segments().size)
         assertEquals(2 * FRAME, Files.size(segments().last()))
-        assertEquals(payloads(1, 2, 3, 4, 5), replayAll())
+        assertEquals(Replayed(payloads(0..4), 5), replay())
     }
 
     @Test
     fun appendAfterATornTailInTheLastSegmentSurvivesTheNextReplay() {
-        write(1..5)
-        FileChannel.open(segments().last(), StandardOpenOption.WRITE).use { it.truncate(FRAME + 5) }
+        write(0..4)
+        truncate(segments().last(), FRAME + 5)
 
-        replayThenAppend(9)
+        val log = open()
+        val end = log.replay(0) { }
+        log.append(end, payload(9))
+        log.sync()
+        log.close()
 
-        assertEquals(payloads(1, 2, 3, 4, 9), replayAll())
+        assertEquals(Replayed(payloads(0..3) + listOf(payload(9).toList()), 5), replay())
+    }
+
+    @Test
+    fun replayReturnsTheEndAfterCuttingATornTail() {
+        write(0..4)
+        truncate(segments().last(), FRAME + 5)
+
+        assertEquals(Replayed(payloads(0..3), 4), replay())
+        assertEquals(FRAME, Files.size(segments().last()))
     }
 
     @Test
     fun aZeroFilledTailInTheLastSegmentIsNotReplayed() {
-        write(1..4)
+        write(0..3)
         Files.write(segments().last(), ByteArray(64), StandardOpenOption.APPEND)
 
-        assertEquals(payloads(1, 2, 3, 4), replayAll())
+        assertEquals(Replayed(payloads(0..3), 4), replay())
         assertEquals(FRAME, Files.size(segments().last()))
     }
 
     @Test
     fun aCorruptFrameInAnEarlierSegmentStopsReplay() {
-        write(1..4)
+        write(0..3)
         val first = segments().first()
-        FileChannel.open(first, StandardOpenOption.WRITE).use { ch ->
-            ch.write(ByteBuffer.wrap(byteArrayOf(-1)), FRAME + 8)
-        }
+        corrupt(first, FRAME + 8)
         val damaged = Files.readAllBytes(first).toList()
 
-        assertThrows(IllegalStateException::class.java) { replayAll() }
+        assertThrows(IllegalStateException::class.java) { replay() }
         assertEquals(damaged, Files.readAllBytes(first).toList())
     }
 
     @Test
     fun aTornTailInAnEarlierSegmentStopsReplay() {
-        write(1..4)
+        write(0..3)
         val first = segments().first()
-        FileChannel.open(first, StandardOpenOption.WRITE).use { it.truncate(2 * FRAME + 5) }
+        truncate(first, 2 * FRAME + 5)
 
-        assertThrows(IllegalStateException::class.java) { replayAll() }
+        assertThrows(IllegalStateException::class.java) { replay() }
         assertEquals(2 * FRAME + 5, Files.size(first))
+    }
+
+    @Test
+    fun aMissingFirstSegmentStopsReplay() {
+        write(0..6)
+        Files.delete(segments().first())
+
+        assertThrows(IllegalStateException::class.java) { replay() }
+    }
+
+    @Test
+    fun aMissingMiddleSegmentStopsReplay() {
+        write(0..6)
+        Files.delete(segments()[1])
+
+        assertThrows(IllegalStateException::class.java) { replay() }
     }
 
     companion object {

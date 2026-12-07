@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CountDownLatch;
+import java.util.stream.LongStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -133,6 +134,26 @@ class OrderServiceCheckpointTest {
         service.requestCheckpoint().join();
         assertNotNull(store.stored());
         service.close();
+    }
+
+    @Test
+    void appendsCarryThePositionAcrossARestart() throws InterruptedException {
+        var log = new RecordingCommandLog();
+        var store = new RecordingSnapshotStore();
+        var writer = serviceWithOneRestingSell(log, new RecordingOutput(), store);
+        writer.requestCheckpoint().join();
+        submit(writer, sell(7, 2, 100, 1), 11);
+        writer.close();
+        long covered = SnapshotCodec.decode(store.stored()).walPosition();
+        int journaled = log.size();
+
+        var recovered = new OrderService(log, new RecordingOutput(), store, () -> 42);
+        submit(recovered, sell(7, 3, 100, 1), 12);
+        recovered.close();
+
+        assertEquals(journaled - 1, covered);
+        assertEquals(covered, log.replayedFrom());
+        assertEquals(LongStream.rangeClosed(0, journaled).boxed().toList(), log.positions());
     }
 
     @Test

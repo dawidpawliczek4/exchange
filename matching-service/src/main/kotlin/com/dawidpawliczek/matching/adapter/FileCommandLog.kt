@@ -22,7 +22,10 @@ class FileCommandLog(
         )
 
     @Synchronized
-    override fun append(payload: ByteArray) {
+    override fun append(
+        position: Long,
+        payload: ByteArray,
+    ) {
         val frame = frame(payload)
         while (frame.hasRemaining()) channel.write(frame)
     }
@@ -33,13 +36,18 @@ class FileCommandLog(
     }
 
     @Synchronized
-    override fun replay(handler: Consumer<ByteArray>) {
-        val end = readFrames(path, handler)
+    override fun replay(
+        from: Long,
+        handler: Consumer<ByteArray>,
+    ): Long {
+        var position = 0L
+        val end = readFrames(path) { if (position++ >= from) handler.accept(it) }
         val size = Files.size(path)
         if (end < size) {
             log.log(Level.WARNING, "journal $path has a torn tail: cutting ${size - end} bytes at offset $end")
             truncateTo(path, end)
         }
+        return position
     }
 
     override fun close() = channel.close()

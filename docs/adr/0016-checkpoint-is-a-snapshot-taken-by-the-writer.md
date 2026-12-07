@@ -3,8 +3,9 @@
 Status: proposed · Date: 2026-11-30
 
 The snapshot codec, the writer's checkpoint step, the snapshot store and recovery from a
-snapshot, feed sequence numbers included, exist. The second thread, the two generations and journal segments do not. What
-is still undecided is listed as open at the end.
+snapshot, feed sequence numbers included, exist. So do journal segments named by position.
+The second thread, the two generations and segment deletion do not. What is still
+undecided is listed as open at the end.
 
 ## Context
 
@@ -97,8 +98,11 @@ than the journal holds stops startup for the same reason. Temporary files are ig
 
 ### The journal position is the engine's own count
 
-The snapshot records how many journal records it covers. The shell counts them as it
-appends and as it replays.
+The snapshot records how many journal records it covers. The shell counts them and passes
+the position with every append. The journal names each segment after the position of its
+first record, so recovery asks for a replay from the snapshot's position and the journal
+finds the segment by name. Replay returns the position past the last record, and the
+shell continues the count from there.
 
 The source offset could serve instead, since every journal record carries one. Today the
 two numbers coincide: the commands topic has one partition, every command gives exactly
@@ -145,7 +149,5 @@ that turns on transactions would break it without touching the engine.
 
 ## Open
 
-- Journal segments: the head of a file cannot be cut, so the journal has to become
-  several files before any of it can be deleted.
 - The rule for deleting segments and old snapshots.
 - What makes the request: an operator, a record count, or both.

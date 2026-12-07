@@ -10,7 +10,7 @@ public final class InMemoryCommandLog implements CommandLog {
     private final List<byte[]> entries = new ArrayList<>();
 
     @Override
-    public synchronized void append(byte[] payload) {
+    public synchronized void append(long position, byte[] payload) {
         entries.add(payload.clone());
     }
 
@@ -18,9 +18,10 @@ public final class InMemoryCommandLog implements CommandLog {
     public void sync() {}
 
     @Override
-    public synchronized void replay(Consumer<byte[]> handler) {
-        for (byte[] entry : entries) {
-            handler.accept(entry.clone());
+    public synchronized long replay(long from, Consumer<byte[]> handler) {
+        for (int i = (int) from; i < entries.size(); i++) {
+            handler.accept(entries.get(i).clone());
         }
+        return entries.size();
     }
 }

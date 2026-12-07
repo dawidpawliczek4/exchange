@@ -8,9 +8,12 @@ import java.util.function.Consumer;
 final class RecordingCommandLog implements CommandLog {
 
     private final List<byte[]> entries = new ArrayList<>();
+    private final List<Long> positions = new ArrayList<>();
+    private long replayedFrom = -1;
 
     @Override
-    public synchronized void append(byte[] payload) {
+    public synchronized void append(long position, byte[] payload) {
+        positions.add(position);
         entries.add(payload.clone());
     }
 
@@ -18,10 +21,20 @@ final class RecordingCommandLog implements CommandLog {
     public void sync() {}
 
     @Override
-    public synchronized void replay(Consumer<byte[]> handler) {
-        for (byte[] entry : entries) {
-            handler.accept(entry.clone());
+    public synchronized long replay(long from, Consumer<byte[]> handler) {
+        replayedFrom = from;
+        for (int i = (int) from; i < entries.size(); i++) {
+            handler.accept(entries.get(i).clone());
         }
+        return entries.size();
+    }
+
+    synchronized List<Long> positions() {
+        return List.copyOf(positions);
+    }
+
+    synchronized long replayedFrom() {
+        return replayedFrom;
     }
 
     synchronized int size() {
@@ -33,6 +46,7 @@ final class RecordingCommandLog implements CommandLog {
         for (byte[] entry : entries) {
             copy.entries.add(entry.clone());
         }
+        copy.positions.addAll(positions);
         return copy;
     }
 }

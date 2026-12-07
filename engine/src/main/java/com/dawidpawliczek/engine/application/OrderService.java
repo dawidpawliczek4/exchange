@@ -159,7 +159,7 @@ public final class OrderService {
                                     job.sourceOffset(),
                                     timestamp);
                     };
-            commandLog.append(WalCodec.encode(record));
+            commandLog.append(journalPosition, WalCodec.encode(record));
             journalPosition++;
             staged.add(new Staged(job, record));
             maxOffset = job.sourceOffset();
@@ -209,16 +209,15 @@ public final class OrderService {
     private void recover() {
         long started = System.nanoTime();
         long covered = restoreSnapshot();
-        commandLog.replay(payload -> {
-            if (journalPosition++ < covered) return;
+        long end = commandLog.replay(covered, payload -> {
             var record = WalCodec.decode(payload);
             sourceWatermark = Math.max(sourceWatermark, record.sourceOffset());
             output.emit(record.timestamp(), engine.apply(record));
         });
-        if (journalPosition < covered) {
-            throw new IllegalStateException(
-                    "journal holds " + journalPosition + " records, the snapshot covers " + covered);
+        if (end < covered) {
+            throw new IllegalStateException("journal holds " + end + " records, the snapshot covers " + covered);
         }
+        journalPosition = end;
         log.log(
                 Level.INFO,
                 "recovered to journal position " + journalPosition + ": replayed " + (journalPosition - covered)
