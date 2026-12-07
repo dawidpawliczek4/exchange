@@ -31,6 +31,10 @@ compose-down:
 compose-reset:
     docker compose -f devops/docker-compose.yml down -v
 
+# Ask the matching service for a checkpoint and print its position, size and time
+checkpoint:
+    curl -fsS -X POST localhost:9400/checkpoint
+
 # Register a demo user, fund it and place two crossing orders (needs jq; run `just compose-up` first)
 demo:
     #!/usr/bin/env bash

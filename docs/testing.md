@@ -85,6 +85,14 @@ snapshot store.
 | a checkpoint discards the journal before the snapshot's position  | the log records one call, with the position decoded from the stored snapshot     |
 | a failed discard still completes the checkpoint                   | a log that fails its discard, then a probe                                       |
 | a failed snapshot discards nothing                                | a store that fails its save, the log records no call                             |
+| a checkpoint is taken every N records                             | seven records at N = 3 leave two snapshots, the last at position 6               |
+| records replayed at startup count toward the next checkpoint      | a restart with a tail longer than N takes a checkpoint with no new command       |
+| a failed automatic checkpoint is retried after N more records     | a store that fails its save, attempts counted record by record                   |
+| a requested checkpoint restarts the count                         | a request between records leaves one snapshot where the count alone gives none   |
+| a request returns the position and the size                       | the result against the journal length and the stored bytes                       |
+
+The writer takes an automatic checkpoint after it completes the batch's futures. A test
+therefore reads the store only after the next joined command or after closing the service.
 
 One nested group bypasses the queue and processes hand-built batches. It covers mixed
 batches that one-command-at-a-time submission never produces. A test waits by joining the
@@ -115,6 +123,10 @@ broker. It takes a checkpoint between two groups of commands, restarts on the di
 the checkpoint trimmed and takes a second snapshot. That snapshot must equal, byte for
 byte, the one from a run that took the same commands with no checkpoint in between.
 
+The HTTP server test starts the server on a free port with plain functions behind it and
+calls it with a real client: the metrics text, the checkpoint result as one line, a failed
+checkpoint as a server error and a refused method.
+
 ### Service integration
 
 The matching-service test runs a real broker and a real matching service with a real
@@ -129,6 +141,10 @@ occupy. A real service restarted on that journal must then publish exactly the r
 events. They must match byte for byte, follow what the first run published and repeat
 nothing. A third test takes a checkpoint in that order service before the lost commands.
 The restarted service then starts from the snapshot and publishes the same feeds.
+
+Two tests cover the checkpoint triggers end to end. A service with an interval of two
+records leaves a snapshot after four commands, and a POST to its HTTP port leaves one at
+the end of the journal.
 
 Trade tests seed deposits first. An NSF case asserts the rejection lands on the account
 stream under the user's key, and no trade is published. A crossing pair asserts each

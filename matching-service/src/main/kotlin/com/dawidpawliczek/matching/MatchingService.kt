@@ -10,6 +10,7 @@ fun main() {
             dataDir = dataDir,
             heartbeatPath = Path.of("/tmp/alive"),
             metricsPort = 9400,
+            checkpointEveryRecords = System.getenv("CHECKPOINT_EVERY_RECORDS")?.toLong() ?: 1_000_000,
         )
     Runtime.getRuntime().addShutdownHook(Thread { runner.close() })
     runner.start()

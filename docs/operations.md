@@ -50,6 +50,7 @@ before committing.
 |-----------------------------------------|-------------------------|---------------------------------------------|
 | `KAFKA_BOOTSTRAP_SERVERS`               | matching service, crowd | `localhost:9092`                            |
 | `DATA_DIR`                              | matching service        | the working directory                       |
+| `CHECKPOINT_EVERY_RECORDS`              | matching service        | 1000000, and 0 turns the count off          |
 | `SPRING_KAFKA_BOOTSTRAP_SERVERS`        | gateway                 | `localhost:9092`                            |
 | `SPRING_DATASOURCE_URL`                 | gateway                 | `jdbc:postgresql://localhost:5432/exchange` |
 | `SPRING_DATASOURCE_USERNAME`            | gateway                 | `exchange`                                  |
@@ -113,6 +114,10 @@ admits anonymous viewers.
 The crowd's variables pass through from the shell, so `BOT_COUNT=1000 just compose-up`
 reconfigures it. The demo's orders trade against bot bids, because the bots quote around
 the mid price. The crowd is not in the Kubernetes manifests yet.
+
+`just checkpoint` asks the matching service for a checkpoint on port 9400 and prints the
+journal position, the snapshot size and the time it took. The service also takes one by
+itself every `CHECKPOINT_EVERY_RECORDS` journal records.
 
 The journal volume holds the journal and the snapshot, so the book survives container
 restarts. An incompatible WAL format

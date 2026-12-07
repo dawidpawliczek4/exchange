@@ -23,6 +23,7 @@ import com.dawidpawliczek.engine.application.OrderService
 import com.dawidpawliczek.engine.fact.Fact
 import com.dawidpawliczek.engine.ports.CommandLog
 import com.dawidpawliczek.engine.ports.EngineOutput
+import com.dawidpawliczek.engine.wire.SnapshotCodec
 import com.dawidpawliczek.matching.adapter.FeedTranslator
 import com.dawidpawliczek.matching.adapter.FileCommandSegmentedLog
 import com.dawidpawliczek.matching.adapter.FileSnapshotStore
@@ -40,12 +41,17 @@ import org.apache.kafka.common.serialization.ByteArraySerializer
 import org.apache.kafka.common.serialization.StringDeserializer
 import org.apache.kafka.common.serialization.StringSerializer
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
 import org.testcontainers.kafka.KafkaContainer
 import org.testcontainers.utility.DockerImageName
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
 import java.nio.file.Path
 import java.time.Duration
 import java.util.Properties
@@ -200,11 +206,19 @@ class MatchingRunnerIntegrationTest {
     private val firstRunAccountEvents = 2 * 2 + 2 + 7
 
     // Runs a matching service on the test's data directory for the length of the block.
-    private fun withRunner(block: (MatchingRunner) -> Unit) =
-        MatchingRunner(kafka.bootstrapServers, dir).use { runner ->
-            runner.start()
-            block(runner)
-        }
+    private fun withRunner(
+        metricsPort: Int? = null,
+        checkpointEveryRecords: Long = 0,
+        block: (MatchingRunner) -> Unit,
+    ) = MatchingRunner(
+        kafka.bootstrapServers,
+        dir,
+        metricsPort = metricsPort,
+        checkpointEveryRecords = checkpointEveryRecords,
+    ).use { runner ->
+        runner.start()
+        block(runner)
+    }
 
     // Waits until the service has processed and committed every command below the offset.
     private fun awaitCommitted(offset: Long) = awaitUntil("committed offset $offset") { committedOffset() == offset }
@@ -308,6 +322,54 @@ class MatchingRunnerIntegrationTest {
 
         // and: the sell, order 0, traded with the buy, order 1
         assertEquals(listOf(Fill(0, 1, Side.BUY, 100, 5)), readAllTrades())
+    }
+
+    // The journal position the snapshot in the data directory covers.
+    private fun snapshotPosition(): Long = SnapshotCodec.decode(FileSnapshotStore(dir.resolve("snapshots")).load().get()).walPosition()
+
+    // A service counts its journal records and takes a checkpoint every N of them.
+    @Test
+    fun takesACheckpointEveryNRecords() {
+        // given: four commands on the topic
+        createTopics()
+        produceCommands(*seeds(), sell(100, 5), buy(100, 5))
+
+        // when: a service that takes a checkpoint every two records processes them
+        withRunner(checkpointEveryRecords = 2) {
+            awaitCommitted(4)
+        }
+
+        // then: a snapshot covers at least two records. Where exactly depends on how the four
+        // commands fell into batches, because a checkpoint happens between batches.
+        assertTrue(snapshotPosition() in 2..4, "the snapshot is at position ${snapshotPosition()}")
+    }
+
+    // An operator's POST /checkpoint makes the service take a checkpoint and returns its result.
+    @Test
+    fun takesACheckpointOnAnHttpRequest() {
+        // given: a service with its HTTP port open that has processed four commands
+        createTopics()
+        produceCommands(*seeds(), sell(100, 5), buy(100, 5))
+        withRunner(metricsPort = 0) { runner ->
+            awaitCommitted(4)
+
+            // when: the operator posts a checkpoint request
+            val response =
+                HttpClient.newHttpClient().send(
+                    HttpRequest
+                        .newBuilder(URI.create("http://localhost:${runner.opsPort()}/checkpoint"))
+                        .POST(HttpRequest.BodyPublishers.noBody())
+                        .build(),
+                    HttpResponse.BodyHandlers.ofString(),
+                )
+
+            // then: the answer reports a checkpoint at the end of the journal
+            assertEquals(200, response.statusCode())
+            assertTrue(response.body().startsWith("checkpoint at journal position 4: "), response.body())
+        }
+
+        // and: the snapshot on disk covers all four records
+        assertEquals(4, snapshotPosition())
     }
 
     // A deposit goes to the account feed under the user's key: the acceptance, then the new balance.

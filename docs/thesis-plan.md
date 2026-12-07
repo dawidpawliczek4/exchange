@@ -50,7 +50,7 @@ is the advisor's call. Advisor: dr Wiktor Zychla.
 
 ### B. Durability and recovery
 
-- [ ] Checkpoint: snapshot of book, ledger, sequence and id counters and offset watermark, on demand and every N records, CRC-framed; replay is the last snapshot plus the journal tail
+- [x] Checkpoint: snapshot of book, ledger, sequence and id counters and offset watermark, on demand and every N records, CRC-framed; replay is the last snapshot plus the journal tail
 - [ ] Measurement: recovery time against journal length, with and without a checkpoint
 
 ### C. Correctness evidence

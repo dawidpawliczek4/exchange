@@ -13,7 +13,6 @@ import com.dawidpawliczek.matching.adapter.FileCommandSegmentedLog
 import com.dawidpawliczek.matching.adapter.FileSnapshotStore
 import com.dawidpawliczek.matching.adapter.KafkaEngineOutput
 import com.dawidpawliczek.matching.adapter.KafkaFeedWatermark
-import com.sun.net.httpserver.HttpServer
 import io.micrometer.core.instrument.Counter
 import io.micrometer.core.instrument.binder.jvm.JvmGcMetrics
 import io.micrometer.core.instrument.binder.kafka.KafkaClientMetrics
@@ -29,7 +28,6 @@ import org.apache.kafka.common.serialization.ByteArrayDeserializer
 import org.apache.kafka.common.serialization.ByteArraySerializer
 import org.apache.kafka.common.serialization.StringDeserializer
 import org.apache.kafka.common.serialization.StringSerializer
-import java.net.InetSocketAddress
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Duration
@@ -41,6 +39,7 @@ class MatchingRunner(
     private val dataDir: Path,
     private val heartbeatPath: Path? = null,
     private val metricsPort: Int? = null,
+    private val checkpointEveryRecords: Long = 0,
     private val groupId: String = "matching",
 ) : AutoCloseable {
     @Volatile
@@ -58,7 +57,7 @@ class MatchingRunner(
     private lateinit var gcMetrics: JvmGcMetrics
     private lateinit var consumerMetrics: KafkaClientMetrics
     private lateinit var producerMetrics: KafkaClientMetrics
-    private var metricsServer: HttpServer? = null
+    private var opsServer: OpsServer? = null
 
     fun start() {
         if (loopThread != null) return
@@ -87,7 +86,13 @@ class MatchingRunner(
         commandLog = FileCommandSegmentedLog(dataDir.resolve("journal"))
         val translator = FeedTranslator(publishedMarketSeq, publishedAccountSeq)
         orderService =
-            OrderService(commandLog, KafkaEngineOutput(producer, translator), FileSnapshotStore(dataDir.resolve("snapshots")))
+            OrderService(
+                commandLog,
+                KafkaEngineOutput(producer, translator),
+                FileSnapshotStore(dataDir.resolve("snapshots")),
+                System::currentTimeMillis,
+                checkpointEveryRecords,
+            )
         translator.recovered()
         producer.flush()
         registry = PrometheusMeterRegistry(PrometheusConfig.DEFAULT)
@@ -101,16 +106,11 @@ class MatchingRunner(
         loopThread = Thread(::runLoop, "matching-runner").also { it.start() }
 
         if (metricsPort != null) {
-            metricsServer = HttpServer.create(InetSocketAddress(metricsPort), 0)
-            metricsServer!!.createContext("/metrics") { http ->
-                val body = registry.scrape().toByteArray()
-                http.responseHeaders.add("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
-                http.sendResponseHeaders(200, body.size.toLong())
-                http.responseBody.use { it.write(body) }
-            }
-            metricsServer!!.start()
+            opsServer = OpsServer(metricsPort, { registry.scrape() }, { orderService.requestCheckpoint() })
         }
     }
+
+    fun opsPort(): Int? = opsServer?.port
 
     fun awaitTermination() = loopThread?.join()
 
@@ -156,7 +156,7 @@ class MatchingRunner(
             }
         } catch (_: WakeupException) {
         } finally {
-            metricsServer?.stop(0)
+            opsServer?.close()
             consumer.close()
             orderService.close()
             producer.close()

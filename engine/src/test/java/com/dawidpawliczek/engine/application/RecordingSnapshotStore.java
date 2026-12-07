@@ -8,6 +8,7 @@ final class RecordingSnapshotStore implements SnapshotStore {
 
     private byte[] stored;
     private boolean failing;
+    private int saveAttempts;
 
     RecordingSnapshotStore() {}
 
@@ -17,6 +18,8 @@ final class RecordingSnapshotStore implements SnapshotStore {
 
     @Override
     public synchronized void save(byte[] snapshot) {
+        saveAttempts++;
+        notifyAll();
         if (failing) {
             OrderServiceFixtures.raise(new IOException("disk full"));
         }
@@ -30,6 +33,16 @@ final class RecordingSnapshotStore implements SnapshotStore {
 
     synchronized byte[] stored() {
         return stored == null ? null : stored.clone();
+    }
+
+    synchronized int saveAttempts() {
+        return saveAttempts;
+    }
+
+    synchronized void awaitSaveAttempts(int count) throws InterruptedException {
+        while (saveAttempts < count) {
+            wait();
+        }
     }
 
     synchronized void failSaves(boolean failing) {

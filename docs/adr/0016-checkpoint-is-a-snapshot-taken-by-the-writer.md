@@ -1,11 +1,6 @@
 # ADR-0016: A checkpoint is a snapshot the writer takes at a batch boundary, kept as one checksummed file
 
-Status: proposed · Date: 2026-11-30
-
-The snapshot codec, the writer's checkpoint step, the snapshot store and recovery from a
-snapshot, feed sequence numbers included, exist. So do journal segments named by position
-and their deletion after a checkpoint. The second thread does not. What is still undecided
-is listed as open at the end.
+Status: accepted · Date: 2026-11-30
 
 ## Context
 
@@ -32,19 +27,24 @@ journal history removes that source.
 The writer thread takes it, between two batches. No other thread reads engine state, so
 the single-writer rule holds and the hot path gains no lock.
 
-A checkpoint is requested through the shell, which holds at most one pending request. The
-writer checks for it on every turn of its loop and waits for commands with a timeout, so an
-idle writer still sees it. Requests are not queued: a request made while another is pending
-is refused with an error.
+Two things make the writer take one. The first is a request through the shell, which
+holds at most one pending request. Requests are not queued: a request made while another
+is pending is refused with an error. An operator makes the request over HTTP, on the port
+the matching service already serves its metrics on. The second is the writer's own count:
+a checkpoint is due once the journal has grown by a configured number of records since the
+last attempt. After a restart the count starts at the snapshot's position, so the replayed
+tail counts. The writer checks both on every turn of its loop and waits for commands with
+a timeout, so an idle writer still sees a request. One checkpoint serves both.
 
-The caller gets a future. It completes when the snapshot is stored. It fails when the
-checkpoint fails or the engine stops first. A failed checkpoint is logged and the writer
-keeps matching, because the journal still holds everything.
+The caller gets a future. It completes with the journal position, the snapshot size and
+the time taken once the snapshot is stored. It fails when the checkpoint fails or the
+engine stops first. A failed checkpoint is logged and the writer keeps matching, because
+the journal still holds everything. A failed attempt also restarts the count, so the
+writer tries again one interval later and not on every batch.
 
 The writer encodes the live structures straight into one byte array. That array is the
-copy handed on, and no object graph is duplicated. Writing the file belongs to a second
-thread, with one write in flight at a time, so the writer returns to matching after the
-encode.
+copy handed on, and no object graph is duplicated. The writer also writes the file. A
+second thread for the write is an option if the measured pause demands it.
 
 ### What makes a snapshot safe to recover from
 
@@ -132,6 +132,14 @@ that turns on transactions would break it without touching the engine.
 - Named sequence fields in the snapshot: the engine module would know the feeds exist.
 - The snapshot as an append-only log: a snapshot is valid only whole, and one file with
   one checksum behind a rename already gives that.
+- Counting the records in the matching service: it sees commands, not journal records,
+  and it loses the count on a restart.
+- Retrying a failed checkpoint on every batch: under a lasting fault every batch would pay
+  the producer flush and the encode.
+- Stopping the engine after failed checkpoints: the journal and the snapshot share one
+  directory, so a full disk already stops the engine through the journal append.
+- A checkpoint on shutdown: the interval already bounds the tail, and a restart that
+  replays keeps the recovery path exercised.
 - Two generations on one disk: the second copy guards only against damage to one file on
   a healthy disk, and it costs a journal twice as long and a choice of generation in
   recovery. A copy on another machine guards against losing the disk. That is future work.
@@ -140,8 +148,12 @@ that turns on transactions would break it without touching the engine.
 
 - Recovery time is bounded by the checkpoint interval and no longer by the age of the
   system.
-- A checkpoint pauses matching for the producer flush and the encode. The size of that
-  pause is not yet measured.
+- A checkpoint pauses matching for the producer flush, the encode and the file write. The
+  size of that pause is not yet measured.
+- The interval defaults to a million records. That number is a placeholder until recovery
+  time is measured.
+- The checkpoint request has no authentication. Whoever reaches the metrics port can make
+  the writer pause.
 - An idle writer wakes on every timeout. It is parked in between and burns no CPU.
 - The output port gains an operation. Its default returns no state, so in-memory outputs
   in tests and benchmarks are unchanged.
@@ -152,7 +164,3 @@ that turns on transactions would break it without touching the engine.
 - Feed topics still grow without bound. Retention on the commands and account topics is
   configuration. The market topic also needs a book snapshot for late subscribers, which
   is out of scope.
-
-## Open
-
-- What makes the request: an operator, a record count, or both.

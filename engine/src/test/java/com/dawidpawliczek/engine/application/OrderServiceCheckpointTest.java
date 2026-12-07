@@ -13,6 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.dawidpawliczek.contracts.Asset;
 import com.dawidpawliczek.contracts.Side;
+import com.dawidpawliczek.contracts.command.DepositCommand;
 import com.dawidpawliczek.engine.fact.Accepted;
 import com.dawidpawliczek.engine.fact.BalanceChanged;
 import com.dawidpawliczek.engine.fact.Matched;
@@ -57,6 +58,12 @@ class OrderServiceCheckpointTest {
         seed(service, 0, 7);
         submit(service, sell(7, 1, 100, 5), 10);
         return service;
+    }
+
+    private static void deposits(OrderService service, long firstOffset, int count) throws InterruptedException {
+        for (int i = 0; i < count; i++) {
+            submit(service, new DepositCommand(7, firstOffset + i, Asset.QUOTE, SEED), firstOffset + i);
+        }
     }
 
     @Test
@@ -185,6 +192,80 @@ class OrderServiceCheckpointTest {
         assertThrows(CompletionException.class, failed::join);
         assertEquals(List.of(), log.discardedBefore());
         service.close();
+    }
+
+    @Test
+    void aCheckpointIsTakenEveryNRecords() throws InterruptedException {
+        var log = new RecordingCommandLog();
+        var store = new RecordingSnapshotStore();
+        var service = new OrderService(log, new RecordingOutput(), store, () -> 42, 3);
+
+        deposits(service, 0, 7);
+        service.close();
+
+        assertEquals(2, store.saveAttempts());
+        assertEquals(6, SnapshotCodec.decode(store.stored()).walPosition());
+        assertEquals(List.of(3L, 6L), log.discardedBefore());
+    }
+
+    @Test
+    void recordsReplayedAtStartupCountTowardTheNextCheckpoint() throws InterruptedException {
+        var log = new RecordingCommandLog();
+        var store = new RecordingSnapshotStore();
+        var writer = new OrderService(log, new RecordingOutput(), store, () -> 42);
+        deposits(writer, 0, 5);
+        writer.close();
+
+        var recovered = new OrderService(log, new RecordingOutput(), store, () -> 42, 4);
+        store.awaitSaveAttempts(1);
+        recovered.close();
+
+        assertEquals(1, store.saveAttempts());
+        assertEquals(5, SnapshotCodec.decode(store.stored()).walPosition());
+    }
+
+    @Test
+    void aFailedAutomaticCheckpointIsRetriedAfterNMoreRecords() throws InterruptedException {
+        var store = new RecordingSnapshotStore();
+        var service = new OrderService(new RecordingCommandLog(), new RecordingOutput(), store, () -> 42, 2);
+        store.failSaves(true);
+
+        deposits(service, 0, 3);
+        assertEquals(1, store.saveAttempts());
+
+        store.failSaves(false);
+        deposits(service, 3, 1);
+        service.close();
+
+        assertEquals(2, store.saveAttempts());
+        assertEquals(4, SnapshotCodec.decode(store.stored()).walPosition());
+    }
+
+    @Test
+    void aRequestedCheckpointRestartsTheCount() throws InterruptedException {
+        var store = new RecordingSnapshotStore();
+        var service = new OrderService(new RecordingCommandLog(), new RecordingOutput(), store, () -> 42, 3);
+
+        deposits(service, 0, 2);
+        service.requestCheckpoint().join();
+        deposits(service, 2, 2);
+        service.close();
+
+        assertEquals(1, store.saveAttempts());
+        assertEquals(2, SnapshotCodec.decode(store.stored()).walPosition());
+    }
+
+    @Test
+    void aRequestReturnsThePositionAndTheSize() throws InterruptedException {
+        var log = new RecordingCommandLog();
+        var store = new RecordingSnapshotStore();
+        var service = serviceWithOneRestingSell(log, new RecordingOutput(), store);
+
+        var result = service.requestCheckpoint().join();
+        service.close();
+
+        assertEquals(log.size(), result.journalPosition());
+        assertEquals(store.stored().length, result.bytes());
     }
 
     @Test

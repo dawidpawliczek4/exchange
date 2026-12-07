@@ -33,23 +33,38 @@ public final class OrderService {
     private final EngineOutput output;
     private final SnapshotStore snapshotStore;
     private final LongSupplier clock;
+    private final long checkpointEveryRecords;
 
     private final BlockingQueue<Job> queue = new ArrayBlockingQueue<>(1 << 16);
-    private final AtomicReference<CompletableFuture<Void>> checkpointRequest = new AtomicReference<>();
+    private final AtomicReference<CompletableFuture<CheckpointResult>> checkpointRequest = new AtomicReference<>();
     private final Thread writerThread;
     private volatile boolean running = true;
     private volatile long sourceWatermark = -1;
     private long journalPosition = 0;
+    private long lastCheckpointAttempt = 0;
 
     private record Staged(Job job, WalRecord record) {}
 
     record Job(Command cmd, long sourceOffset, CompletableFuture<Void> result) {}
 
     public OrderService(CommandLog commandLog, EngineOutput output, SnapshotStore snapshotStore) {
-        this(commandLog, output, snapshotStore, System::currentTimeMillis);
+        this(commandLog, output, snapshotStore, System::currentTimeMillis, 0);
     }
 
     public OrderService(CommandLog commandLog, EngineOutput output, SnapshotStore snapshotStore, LongSupplier clock) {
+        this(commandLog, output, snapshotStore, clock, 0);
+    }
+
+    public OrderService(
+            CommandLog commandLog,
+            EngineOutput output,
+            SnapshotStore snapshotStore,
+            LongSupplier clock,
+            long checkpointEveryRecords) {
+        if (checkpointEveryRecords < 0) {
+            throw new IllegalArgumentException("checkpoint interval must not be negative: " + checkpointEveryRecords);
+        }
+        this.checkpointEveryRecords = checkpointEveryRecords;
         this.commandLog = commandLog;
         this.output = output;
         this.snapshotStore = snapshotStore;
@@ -70,8 +85,8 @@ public final class OrderService {
         return box;
     }
 
-    public CompletableFuture<Void> requestCheckpoint() {
-        var request = new CompletableFuture<Void>();
+    public CompletableFuture<CheckpointResult> requestCheckpoint() {
+        var request = new CompletableFuture<CheckpointResult>();
         if (!checkpointRequest.compareAndSet(null, request)) {
             return CompletableFuture.failedFuture(new IllegalStateException("checkpoint already requested"));
         }
@@ -106,7 +121,7 @@ public final class OrderService {
                     queue.drainTo(batch);
                     processBatch(batch);
                 }
-                checkpointIfRequested();
+                checkpointIfDue();
             }
         } catch (Exception e) {
             log.log(Level.ERROR, "writer thread stopped", e);
@@ -174,22 +189,30 @@ public final class OrderService {
         }
     }
 
-    private void checkpointIfRequested() {
+    private void checkpointIfDue() {
         var request = checkpointRequest.get();
-        if (request == null) return;
+        boolean intervalPassed =
+                checkpointEveryRecords > 0 && journalPosition - lastCheckpointAttempt >= checkpointEveryRecords;
+        if (request == null && !intervalPassed) return;
         long started = System.nanoTime();
+        lastCheckpointAttempt = journalPosition;
         try {
             int size = checkpoint();
-            checkpointRequest.set(null);
+            var result = new CheckpointResult(journalPosition, size, millisSince(started));
             log.log(
                     Level.INFO,
-                    "checkpoint at journal position " + journalPosition + ": " + size + " bytes in "
-                            + millisSince(started) + " ms");
-            request.complete(null);
+                    "checkpoint at journal position " + result.journalPosition() + ": " + result.bytes() + " bytes in "
+                            + result.millis() + " ms");
+            if (request != null) {
+                checkpointRequest.set(null);
+                request.complete(result);
+            }
         } catch (Exception e) {
-            checkpointRequest.set(null);
             log.log(Level.WARNING, "checkpoint at journal position " + journalPosition + " failed", e);
-            request.completeExceptionally(e);
+            if (request != null) {
+                checkpointRequest.set(null);
+                request.completeExceptionally(e);
+            }
         }
     }
 
@@ -223,6 +246,7 @@ public final class OrderService {
             throw new IllegalStateException("journal holds " + end + " records, the snapshot covers " + covered);
         }
         journalPosition = end;
+        lastCheckpointAttempt = covered;
         log.log(
                 Level.INFO,
                 "recovered to journal position " + journalPosition + ": replayed " + (journalPosition - covered)

@@ -463,7 +463,8 @@ service flushes once, then seeks past the last offset in the WAL.
 
 A checkpoint bounds replay
 ([ADR-0016](adr/0016-checkpoint-is-a-snapshot-taken-by-the-writer.md)). The writer takes it
-on request, between two batches. It asks the output for its state and encodes that with the
+between two batches, on an operator's HTTP request or once the journal has grown by the
+checkpoint interval since the last attempt. It asks the output for its state and encodes that with the
 book, the ledger, the order-id counter, the watermark and the journal position into one
 checksummed snapshot. The snapshot store writes it under a temporary name, syncs it and
 renames it. A failed checkpoint fails its request and the writer keeps matching. Recovery
@@ -471,8 +472,7 @@ loads the snapshot first and replays the journal from the snapshot's position, s
 the segment that holds it. Earlier segments are not read. A snapshot that is
 unreadable, or that covers more records than the journal holds, stops startup. The
 translator continues both feeds from the sequence numbers in the snapshot and still drops
-what the topics hold. A snapshot ahead of either topic stops startup. The matching service
-does not request checkpoints yet.
+what the topics hold. A snapshot ahead of either topic stops startup.
 
 This closes the crash window between the WAL sync and the producer flush. The watermark
 check in the order service covers redelivery inside one process lifetime. Recovery
@@ -492,7 +492,8 @@ working across installs and resets.
 | What                       | Value                                                  |
 |----------------------------|--------------------------------------------------------|
 | Engine queue capacity      | 65 536 commands                                        |
-| Metrics port               | 9400                                                   |
+| Metrics, checkpoint port   | 9400                                                   |
+| Checkpoint interval        | 1 000 000 journal records, provisional                 |
 | Heartbeat interval         | 5 s                                                    |
 | Prometheus scrape interval | 15 s                                                   |
 | Candle bucket              | 5 s                                                    |
