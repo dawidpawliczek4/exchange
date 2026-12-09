@@ -18,14 +18,14 @@ val sources = fileTree(layout.projectDirectory) {
     include(".oxlintrc.json", ".oxfmtrc.json")
 }
 
-val pnpmDev by tasks.registering(PnpmTask::class) {
+val pnpmDev = tasks.register<PnpmTask>("pnpmDev") {
     group = "application"
     description = "Runs the Vite dev server with HMR"
     dependsOn(tasks.pnpmInstall)
     args = listOf("run", "dev")
 }
 
-val pnpmBuild by tasks.registering(PnpmTask::class) {
+val pnpmBuild = tasks.register<PnpmTask>("pnpmBuild") {
     group = "build"
     description = "Type-checks and bundles the UI into build/dist"
     dependsOn(tasks.pnpmInstall)
@@ -34,14 +34,14 @@ val pnpmBuild by tasks.registering(PnpmTask::class) {
     outputs.dir(layout.buildDirectory.dir("dist"))
 }
 
-val pnpmTest by tasks.registering(PnpmTask::class) {
+val pnpmTest = tasks.register<PnpmTask>("pnpmTest") {
     group = "verification"
     description = "Runs the Vitest unit tests once"
     dependsOn(tasks.pnpmInstall)
     args = listOf("run", "test:unit", "--run")
 }
 
-val pnpmCheck by tasks.registering(PnpmTask::class) {
+val pnpmCheck = tasks.register<PnpmTask>("pnpmCheck") {
     group = "verification"
     description = "Runs oxlint, eslint and the oxfmt format check"
     dependsOn(tasks.pnpmInstall)
