@@ -55,7 +55,7 @@ is the advisor's call. Advisor: dr Wiktor Zychla.
 
 ### C. Correctness evidence
 
-- [ ] DST minimal: simulated command log and sinks; injected faults are crash before sync, after sync before flush, after flush before offset commit, torn last frame, lying fsync, restart mid-batch; after each recovery, state equals the model and invariants hold
+- [ ] DST minimal: crash after sync before flush, crash after flush before offset commit and a torn last frame are tested. Still to add: crash before sync, lying fsync, restart mid-batch
 - [x] Golden bytes for the command, event and WAL codecs
 - [ ] JSON pinning: the WebSocket frames (done in e2e) and `GET /marketdata/candles`
 
