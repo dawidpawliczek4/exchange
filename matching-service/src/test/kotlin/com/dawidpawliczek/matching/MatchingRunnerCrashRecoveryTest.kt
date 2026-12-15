@@ -198,4 +198,40 @@ class MatchingRunnerCrashRecoveryTest : MatchingRunnerTestBase() {
         assertEquals((1L..24L).toList(), accountEvents.map { it.seq() })
         assertEquals(lost.account, accountEvents.drop(firstRunAccountEvents).take(lost.account.size))
     }
+
+    // A journal sync that lied loses the journal's tail after its events went out. The restarted
+    // service takes the lost command from Kafka again and publishes its events a second time,
+    // under the sequence numbers they already had.
+    @Test
+    fun journalSyncThatDidNotReachTheDisk() {
+        val journal = dir.resolve("journal").toFile()
+        val journalOnDisk = dir.resolve("journal-on-disk").toFile()
+
+        // given: a first run that journals two deposits and a resting sell, offsets 0..2,
+        // and a copy of the journal as it reached the disk
+        createTopics()
+        produceCommands(*seeds(), sell(100, 5))
+        withRunner { awaitCommitted(3) }
+        journal.copyRecursively(journalOnDisk)
+
+        // when: a second run journals and publishes a crossing buy at offset 3,
+        // and the journal falls back to the copy
+        produceCommands(buy(100, 5))
+        withRunner { awaitCommitted(4) }
+        journal.deleteRecursively()
+        journalOnDisk.copyRecursively(journal)
+
+        // and: the service restarts on the shorter journal
+        withRunner { runner ->
+            awaitUntil("the lost buy is journaled again") { runner.lastSourceOffset() == 3L }
+        }
+
+        // then: the trade is on the market feed twice, as sequence number 2 both times
+        val trade = Fill(0, 1, Side.BUY, 100, 5)
+        assertEquals(listOf(trade, trade), readAllTrades())
+        assertEquals(listOf(1L, 2L, 2L), readAllMarketEvents().map { it.seq() })
+
+        // and: the account feed repeats the buy's seven events, 7..13, after the 13 already published
+        assertEquals((1L..13L) + (7L..13L), readAllAccountEvents().map { it.second.seq() })
+    }
 }
