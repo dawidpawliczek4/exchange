@@ -21,11 +21,14 @@ import com.dawidpawliczek.engine.fact.Matched;
 import com.dawidpawliczek.engine.fact.RejectReason;
 import com.dawidpawliczek.engine.fact.Rejected;
 import com.dawidpawliczek.engine.fact.Rested;
+import com.dawidpawliczek.engine.ports.CommandLog;
 import com.dawidpawliczek.engine.ports.EngineOutput;
 import com.dawidpawliczek.engine.ports.NoSnapshotStore;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
@@ -101,6 +104,39 @@ class OrderServiceTest {
                             .toList());
             assertEquals(8, log.size());
             assertEquals(13, service.lastSourceOffset());
+            service.close();
+        }
+
+        @Test
+        void journalIsSyncedBeforeTheFirstFactIsEmitted() {
+            var calls = new ArrayList<String>();
+            CommandLog log = new CommandLog() {
+                @Override
+                public void append(long position, byte[] payload) {
+                    calls.add("append");
+                }
+
+                @Override
+                public void sync() {
+                    calls.add("sync");
+                }
+
+                @Override
+                public long replay(long from, Consumer<byte[]> handler) {
+                    return 0;
+                }
+
+                @Override
+                public void discardBefore(long position) {}
+            };
+            EngineOutput output = (timestamp, facts) -> calls.add("emit");
+            var service = new OrderService(log, output, new NoSnapshotStore());
+
+            service.processBatch(List.of(
+                    job(new DepositCommand(7, 1, Asset.BASE, 100), 0),
+                    job(new DepositCommand(9, 1, Asset.QUOTE, 100), 1)));
+
+            assertEquals(List.of("append", "append", "sync", "emit", "emit"), calls);
             service.close();
         }
 

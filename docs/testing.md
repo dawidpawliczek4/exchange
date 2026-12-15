@@ -54,7 +54,8 @@ nothing else, and no group has shared setup. Every test seeds and places its own
 ### Engine service
 
 The order service tests cover only what the shell adds: batching, the offset watermark
-and recovery. They run the real writer thread against a recording WAL and a
+and recovery. One test records the order of calls and pins the rule the WAL stands on: a
+batch is appended whole and synced once before its first fact is emitted. They run the real writer thread against a recording WAL and a
 recording output. Futures carry no result, so every assertion reads the emitted facts,
 the channel production uses. Sequence numbers, feed watermarks and the fact-to-event
 mapping belong to the matching service
