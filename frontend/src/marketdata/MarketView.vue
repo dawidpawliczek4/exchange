@@ -22,7 +22,7 @@
     </ResizablePanel>
     <ResizableHandle with-handle />
     <ResizablePanel :default-size="30" :min-size="20" class="flex text-sm">
-      <section class="w-2/5 border-r p-3">Order book</section>
+      <OrderBook class="w-2/5 border-r" :url="BOOK_WS_URL" />
       <AccountPanel class="min-w-0 flex-1 overflow-auto" />
     </ResizablePanel>
   </ResizablePanelGroup>
@@ -38,12 +38,14 @@ import { Badge } from '@/shared/ui/badge'
 import { candles } from '@/shared/generated'
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/shared/ui/resizable'
 import OrderHistory from '@/marketdata/OrderHistory.vue'
+import OrderBook from '@/marketdata/OrderBook.vue'
 import AccountPanel from '@/marketdata/AccountPanel.vue'
 
 const WS_BASE =
   import.meta.env.VITE_WS_URL ??
   `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api`
 const WS_URL = `${WS_BASE}/marketdata/events/stream`
+const BOOK_WS_URL = `${WS_BASE}/marketdata/book/stream`
 
 const STATUS_VARIANT = {
   CONNECTING: 'muted',
