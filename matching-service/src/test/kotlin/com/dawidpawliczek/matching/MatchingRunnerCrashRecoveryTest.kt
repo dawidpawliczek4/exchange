@@ -48,7 +48,7 @@ class MatchingRunnerCrashRecoveryTest : MatchingRunnerTestBase() {
     // The commands reach Kafka and the journal; their events are recorded here and never sent.
     // It must follow the first run described at firstRunMarketEvents. With checkpointFirst the
     // simulated service stores a snapshot before it takes the commands.
-    private fun crashBeforeFlush(
+    private fun crashBeforeEventPublish(
         vararg commands: Command,
         checkpointFirst: Boolean = false,
     ): LostEvents {
@@ -81,7 +81,7 @@ class MatchingRunnerCrashRecoveryTest : MatchingRunnerTestBase() {
 
     // A lost offset commit makes Kafka redeliver commands, and no redelivered command trades twice.
     @Test
-    fun noDuplicatesAfterLostCommit() {
+    fun crashBetweenEventPublishAndOffsetCommit() {
         // given: two deposits and three orders at offsets 0..4, journaled by a first run
         createTopics()
         produceCommands(*seeds(), sell(100, 5), sell(101, 5), buy(100, 5))
@@ -112,7 +112,7 @@ class MatchingRunnerCrashRecoveryTest : MatchingRunnerTestBase() {
     // Events a crash loses between the journal sync and the producer flush are published
     // after the restart: once, in order, identical to what the crashed run produced.
     @Test
-    fun recoveryRepublishesEventsLostBetweenWalSyncAndProducerFlush() {
+    fun crashBetweenJournalSyncAndEventPublish() {
         // given: a first run that journals and publishes two deposits and one cross, offsets 0..3
         createTopics()
         produceCommands(*seeds(), sell(100, 5), buy(100, 5))
@@ -121,7 +121,7 @@ class MatchingRunnerCrashRecoveryTest : MatchingRunnerTestBase() {
         // when: a second cross and an order from unfunded user 3 are journaled at offsets 4..6
         // and the service dies before publishing their events
         val broke = PlaceOrderCommand(3, 1, Side.BUY, 100, false, 1)
-        val lost = crashBeforeFlush(sell(101, 5), buy(101, 5), broke)
+        val lost = crashBeforeEventPublish(sell(101, 5), buy(101, 5), broke)
         assertEquals(2, lost.market.size)
         assertEquals(10, lost.account.size)
         assertEquals(listOf(Fill(0, 1, Side.BUY, 100, 5)), readAllTrades())
@@ -168,7 +168,7 @@ class MatchingRunnerCrashRecoveryTest : MatchingRunnerTestBase() {
     // A service that restarts from a snapshot publishes the events lost after it,
     // numbered on from the sequence numbers the snapshot holds.
     @Test
-    fun recoveryFromASnapshotRepublishesEventsLostAfterIt() {
+    fun crashBetweenJournalSyncAndEventPublishAfterACheckpoint() {
         // given: a first run that journals and publishes two deposits and one cross, offsets 0..3
         createTopics()
         produceCommands(*seeds(), sell(100, 5), buy(100, 5))
@@ -176,7 +176,7 @@ class MatchingRunnerCrashRecoveryTest : MatchingRunnerTestBase() {
 
         // when: the service takes a snapshot, journals a second cross at offsets 4..5
         // and dies before publishing its events
-        val lost = crashBeforeFlush(sell(101, 5), buy(101, 5), checkpointFirst = true)
+        val lost = crashBeforeEventPublish(sell(101, 5), buy(101, 5), checkpointFirst = true)
         assertEquals(2, lost.market.size)
         assertEquals(9, lost.account.size)
 
