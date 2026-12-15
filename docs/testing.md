@@ -129,10 +129,11 @@ checkpoint as a server error and a refused method.
 
 ### Service integration
 
-The matching-service test runs a real broker and a real matching service with a real
-journal. Its first crash is a lost offset commit. The test resets the consumer group to
-zero behind the service's back and restarts it on the same journal. Reading the whole
-market feed then shows no duplicate trades: the WAL watermark at system level.
+The matching-service tests run a real broker and a real matching service with a real
+journal. Crashes and the recovery from them have their own class. Its first crash is a
+lost offset commit. The test resets the consumer group to zero behind the service's back
+and restarts it on the same journal. Reading the whole market feed then shows no
+duplicate trades: the WAL watermark at system level.
 
 Its second crash is the one [ADR-0006](adr/0006-recovery-republishes-unpublished-events.md)
 closes: the WAL synced and the producer never flushed. The test opens an order service on
@@ -261,6 +262,7 @@ store's signed-in state goes stale.
 | a WAL, snapshot store or sink implementation                | an adapter test beside it, real I/O                |
 | the journal and the snapshot store working together         | `CheckpointOnFilesTest`, real files, no broker     |
 | the Kafka loop: offsets, commits, redelivery                | `MatchingRunnerIntegrationTest`                    |
+| a crash of the matching service and its recovery            | `MatchingRunnerCrashRecoveryTest`                  |
 | the HTTP contract, auth, validation                         | a gateway slice test with the mocked publisher     |
 | a projection in the gateway                                 | a gateway slice test with hand-built events        |
 | a user-visible flow across gateway, engine and Kafka        | `:e2e`, only when the lower layers cannot cover it |
