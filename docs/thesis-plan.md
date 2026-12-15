@@ -55,7 +55,7 @@ is the advisor's call. Advisor: dr Wiktor Zychla.
 
 ### C. Correctness evidence
 
-- [ ] DST minimal: crash after sync before flush, crash after flush before offset commit and a torn last frame are tested. Still to add: crash before sync, lying fsync, restart mid-batch
+- [x] DST minimal: crash after sync before publish, crash after publish before offset commit, a torn last frame and a journal sync that never reached the disk are tested. A crash before sync and a restart mid-batch reduce to these cases
 - [x] Golden bytes for the command, event and WAL codecs
 - [ ] JSON pinning: the WebSocket frames (done in e2e) and `GET /marketdata/candles`
 
