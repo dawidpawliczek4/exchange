@@ -3,6 +3,7 @@
     <header class="flex items-baseline gap-2 px-4 pt-3 pb-2">
       <h2 class="text-sm font-semibold">Orders</h2>
       <span class="text-fg-muted text-xs tabular-nums">{{ ordersList.length }}</span>
+      <span v-if="cancelError" class="text-down text-xs">{{ cancelError }}</span>
     </header>
     <div class="min-h-0 flex-1 *:h-full">
       <Table class="tabular-nums">
@@ -15,11 +16,12 @@
             <TableHead :class="[HEAD, 'text-right']">Quantity</TableHead>
             <TableHead :class="[HEAD, 'text-right']">Filled</TableHead>
             <TableHead :class="[HEAD, 'text-right']">Avg price</TableHead>
-            <TableHead :class="[HEAD, 'pr-4']">Status</TableHead>
+            <TableHead :class="HEAD">Status</TableHead>
+            <TableHead :class="[HEAD, 'pr-4']" />
           </TableRow>
         </TableHeader>
         <TableBody>
-          <TableEmpty v-if="ordersList.length === 0" :colspan="8" class="text-fg-muted">
+          <TableEmpty v-if="ordersList.length === 0" :colspan="9" class="text-fg-muted">
             No orders yet
           </TableEmpty>
           <TableRow
@@ -46,12 +48,24 @@
               />
             </TableCell>
             <TableCell class="text-right">{{ formatNumber(averagePrice(d)) }}</TableCell>
-            <TableCell class="pr-4">
+            <TableCell>
               <Badge :variant="STATUS_VARIANT[d.status]" class="gap-1.5">
                 <span class="size-1.5 rounded-full bg-current"></span>
                 {{ STATUS_LABEL[d.status] }}
                 <template v-if="d.reason">· {{ REASON_LABEL[d.reason] }}</template>
               </Badge>
+            </TableCell>
+            <TableCell class="pr-4 text-right">
+              <Button
+                v-if="isLive(d)"
+                type="button"
+                variant="ghost"
+                size="xs"
+                :disabled="cancelling.has(d.clientOrderId)"
+                @click="cancel(d)"
+              >
+                Cancel
+              </Button>
             </TableCell>
           </TableRow>
         </TableBody>
@@ -62,6 +76,7 @@
 
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
+import { useIntervalFn } from '@vueuse/core'
 import {
   Table,
   TableBody,
@@ -72,12 +87,15 @@ import {
   TableRow,
 } from '@/shared/ui/table'
 import { Badge } from '@/shared/ui/badge'
+import { Button } from '@/shared/ui/button'
 import { Progress } from '@/shared/ui/progress'
-import { orders } from '@/shared/generated'
+import { cancelOrder, orders } from '@/shared/generated'
 import { safeRequest } from '@/shared/apiError.ts'
 import type { AccountOrder } from '@/shared/generated/model'
 
 const DASH = '—'
+const POLL_INTERVAL_MS = 2000
+const CANCEL_PENDING_MS = 5000
 const HEAD = 'h-8 text-xs font-normal text-fg-muted first:pl-4'
 
 const SIDE_CLASS = {
@@ -124,6 +142,8 @@ const dateTimeFormat = new Intl.DateTimeFormat('en-GB', {
 })
 
 const ordersList = ref<AccountOrder[]>([])
+const cancelling = ref(new Set<number>())
+const cancelError = ref('')
 
 function isLive(order: AccountOrder) {
   return order.status === 'OPEN' || order.status === 'PARTIALLY_FILLED'
@@ -158,10 +178,32 @@ function averagePrice(order: AccountOrder) {
   return notional / quantity
 }
 
-onMounted(async () => {
+async function loadOrders() {
   const res = await safeRequest(orders())
-  if (res.ok) {
-    ordersList.value = res.data
+  if (!res.ok) return
+
+  ordersList.value = res.data
+  for (const order of res.data) {
+    if (!isLive(order)) cancelling.value.delete(order.clientOrderId)
   }
-})
+}
+
+async function cancel(order: AccountOrder) {
+  const id = order.clientOrderId
+  cancelError.value = ''
+  cancelling.value.add(id)
+
+  const res = await safeRequest(cancelOrder(id))
+  if (!res.ok) {
+    cancelling.value.delete(id)
+    cancelError.value = `cancel: ${res.error.message}`
+    return
+  }
+
+  setTimeout(() => cancelling.value.delete(id), CANCEL_PENDING_MS)
+  await loadOrders()
+}
+
+useIntervalFn(loadOrders, POLL_INTERVAL_MS)
+onMounted(loadOrders)
 </script>
