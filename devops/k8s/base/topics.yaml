@@ -19,6 +19,8 @@ metadata:
 spec:
   partitions: 1
   replicas: 1
+  config:
+    retention.ms: -1
 ---
 apiVersion: kafka.strimzi.io/v1
 kind: KafkaTopic
@@ -30,3 +32,5 @@ metadata:
 spec:
   partitions: 1
   replicas: 1
+  config:
+    retention.ms: -1

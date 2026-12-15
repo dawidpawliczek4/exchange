@@ -3,6 +3,8 @@ spring:
         name: exchange
     kafka:
         bootstrap-servers: ${SPRING_KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+        admin:
+            modify-topic-configs: true
         producer:
             key-serializer: org.apache.kafka.common.serialization.StringSerializer
             value-serializer: org.apache.kafka.common.serialization.ByteArraySerializer

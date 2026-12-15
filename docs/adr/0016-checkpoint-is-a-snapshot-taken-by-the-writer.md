@@ -161,6 +161,8 @@ that turns on transactions would break it without touching the engine.
   makes an old snapshot fail loud. After the first checkpoint the journal is no fallback,
   so a format change means wiping the data directory.
 - A checkpoint also pauses matching for the deletion of the covered segments.
-- Feed topics still grow without bound. Retention on the commands and account topics is
-  configuration. The market topic also needs a book snapshot for late subscribers, which
-  is out of scope.
+- Feed topics still grow without bound and keep their whole history. Recovery reads the
+  last published sequence number from each, and the gateway's book rebuilds from the
+  market topic. Trimming them needs a book snapshot for late subscribers and a watermark
+  that survives an empty topic, which is out of scope. Retention on the commands topic is
+  configuration.

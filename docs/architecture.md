@@ -299,10 +299,11 @@ their groups are stable. Both retry a failed poll until it succeeds. A database 
 delays them and loses nothing, and consumer lag shows the stall. The fanout gives up on a
 poll that keeps failing.
 
-The order book has no durable copy and rebuilds from the whole topic on every start. It
-applies sequence numbers without a gap and skips one it has already applied. A gap, or an
-event naming an order the book does not hold, means the topic lost history. The book then
-stops on that poll and serves its last state.
+The order book has no durable copy and rebuilds from the whole topic on every start, so
+the market topic keeps its whole history. It applies sequence numbers without a gap and
+skips one it has already applied. A gap, or an event naming an order the book does not
+hold, means the topic lost history. The book then stops on that poll and serves its
+last state.
 
 ### Market data
 
@@ -477,8 +478,8 @@ what the topics hold. A snapshot ahead of either topic stops startup.
 This closes the crash window between the WAL sync and the producer flush. The watermark
 check in the order service covers redelivery inside one process lifetime. Recovery
 requires each feed topic to be an ordered prefix of its stream. That holds through a
-constant key on the market feed, one partition per topic, an idempotent producer and one
-publishing thread. Splitting either topic needs a new ADR. The ledger stays the authority
+constant key on the market feed, one partition per topic, unlimited retention on both
+feed topics, an idempotent producer and one publishing thread. Splitting either topic needs a new ADR. The ledger stays the authority
 on money ([ADR-0001](adr/0001-ledger-in-hot-path.md)).
 
 ## Observability
