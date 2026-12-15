@@ -30,10 +30,7 @@
     </form>
 
     <div class="flex flex-col gap-2">
-      <div class="flex items-center justify-between">
-        <span class="font-semibold">Balances</span>
-        <Button type="button" variant="ghost" size="xs" @click="loadBalances">Refresh</Button>
-      </div>
+      <span class="font-semibold">Balances</span>
       <div
         v-for="(balance, asset) in balanceByAsset"
         :key="asset"
@@ -64,6 +61,7 @@
 
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
+import { useIntervalFn } from '@vueuse/core'
 import { balances, deposit, postOrder } from '@/shared/generated'
 import { safeRequest } from '@/shared/apiError'
 import { Button } from '@/shared/ui/button'
@@ -75,6 +73,8 @@ import type {
   DepositRequestAsset,
   PlaceOrderRequestSide,
 } from '@/shared/generated/model'
+
+const POLL_INTERVAL_MS = 2000
 
 const order = reactive({
   side: 'BUY' as PlaceOrderRequestSide,
@@ -112,7 +112,6 @@ async function submitOrder() {
   lastResult.value = res.ok
     ? `order sent, clientOrderId ${res.data.clientOrderId}`
     : `order: ${res.error.message} ${JSON.stringify(res.error.fields)}`
-  await loadBalances()
 }
 
 async function submitDeposit() {
@@ -122,8 +121,8 @@ async function submitDeposit() {
   lastResult.value = res.ok
     ? `deposit sent, clientDepositId ${res.data.clientDepositId}`
     : `deposit: ${res.error.message} ${JSON.stringify(res.error.fields)}`
-  await loadBalances()
 }
 
+useIntervalFn(loadBalances, POLL_INTERVAL_MS)
 onMounted(loadBalances)
 </script>
