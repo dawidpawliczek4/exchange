@@ -302,8 +302,8 @@ poll that keeps failing.
 The order book has no durable copy and rebuilds from the whole topic on every start, so
 the market topic keeps its whole history. It applies sequence numbers without a gap and
 skips one it has already applied. A gap, or an event naming an order the book does not
-hold, means the topic lost history. The book then stops on that poll and serves its
-last state.
+hold, means the topic lost history. The book then stops on that poll, serves its last
+state and logs the cause on every retry.
 
 ### Market data
 
