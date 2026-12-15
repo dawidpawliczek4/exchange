@@ -8,6 +8,7 @@ kotlinxDatetime = "0.7.1"
 kotlinxSerializationJSON = "1.9.0"
 kotlinxCoroutines = "1.10.2"
 junit = "5.14.5"
+jqwik = "1.10.2"
 springBoot = "4.2.0"
 springDependencyManagement = "1.1.7"
 spotless = "8.7.0"
@@ -21,6 +22,7 @@ nodeGradle = "7.1.0"
 
 [libraries]
 junitJupiter = { module = "org.junit.jupiter:junit-jupiter", version.ref = "junit" }
+jqwik = { module = "net.jqwik:jqwik", version.ref = "jqwik" }
 kotlinGradlePlugin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }
 # Gradle plugin JARs consumed on buildSrc's classpath (so precompiled convention plugins can apply them by id).
 kotlinAllopen = { module = "org.jetbrains.kotlin:kotlin-allopen", version.ref = "kotlin" }

@@ -65,3 +65,4 @@ tfplan
 
 ### Claude Code ###
 .claude/
+.jqwik-database

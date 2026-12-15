@@ -15,6 +15,7 @@ dependencies {
     api(project(":contracts"))
 
     testImplementation(libs.junitJupiter)
+    testImplementation(libs.jqwik)
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 

@@ -7,7 +7,7 @@ Testcontainers layers need a running Docker daemon.
 
 | Layer               | Module                  | Tools                                        | Speed        |
 |---------------------|-------------------------|----------------------------------------------|--------------|
-| pure unit           | `:contracts`, `:engine` | JUnit 5                                      | milliseconds |
+| pure unit           | `:contracts`, `:engine` | JUnit 5, jqwik for the property test         | milliseconds |
 | engine service      | `:engine`               | JUnit 5, hand-written doubles                | milliseconds |
 | adapter             | `:matching-service`     | JUnit 5, a temporary directory               | milliseconds |
 | service integration | `:matching-service`     | Testcontainers Kafka                         | 10 s and up  |
@@ -38,8 +38,13 @@ The engine tests hold the exchange's scenarios and drive the pure core directly,
 thread and no WAL. Each test applies records with explicit client order ids.
 It asserts the command's whole fact list, balance changes included. Balances are never
 read from the ledger: a balance assertion is the published balance change. Every balance
-check therefore also checks what the engine publishes. These tests are the base the DST
-property tests will build on.
+check therefore also checks what the engine publishes.
+
+One property test drives the same core with random sequences of deposits, limit and
+market orders and cancels. It builds a model from the published facts alone and checks
+three things after every command. Per asset, available plus reserved over all users equals
+the accepted deposits. No balance is negative. Each user's reserved funds equal what that
+user's resting orders hold. A failing sequence is shrunk to a minimal one.
 
 The book, ledger and engine tests group their tests in nested classes named after the
 command under test. The engine's groups follow the path a command takes through the
@@ -261,6 +266,7 @@ store's signed-in state goes stale.
 | matching semantics                                          | `OrderBookTest`, exact fact lists                  |
 | fact-to-event mapping, sequence numbers, the watermark cut  | `FeedTranslatorTest`                               |
 | one command's exchange semantics                            | `EngineTest`                                       |
+| an invariant of the ledger over any command sequence        | `EngineConservationTest`                           |
 | single-writer semantics: WAL order, batching, ids, recovery | `OrderServiceTest`, with probes                    |
 | checkpoints and recovery from a snapshot                    | `OrderServiceCheckpointTest`, with probes          |
 | a WAL, snapshot store or sink implementation                | an adapter test beside it, real I/O                |
@@ -275,11 +281,7 @@ store's signed-in state goes stale.
 ## Known gaps
 
 - The writer's fail-stop path is untested.
-- There are no property tests yet for the
-  [ledger's conservation](architecture.md#ledger). The oracle is per-asset conservation
-  after every command of a random sequence.
-  Balances plus open-order reservations must equal accepted deposits. No negative balance
-  and replay equivalence join it, and the book could gain a no-crossed-book property.
+- The book has no property test for a book that never crosses.
 - The candle rows have no pinning test. The slice test reads them back into the gateway's
   own class, so a rename passes while the chart breaks. Neither the rows nor the frames are
   tied to the UI's hand-written types.
