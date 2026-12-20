@@ -13,6 +13,7 @@ import com.dawidpawliczek.matching.adapter.FileCommandSegmentedLog
 import com.dawidpawliczek.matching.adapter.FileSnapshotStore
 import com.dawidpawliczek.matching.adapter.KafkaEngineOutput
 import com.dawidpawliczek.matching.adapter.KafkaFeedWatermark
+import com.dawidpawliczek.matching.adapter.SyncMode
 import io.micrometer.core.instrument.Counter
 import io.micrometer.core.instrument.binder.jvm.JvmGcMetrics
 import io.micrometer.core.instrument.binder.kafka.KafkaClientMetrics
@@ -41,6 +42,7 @@ class MatchingRunner(
     private val metricsPort: Int? = null,
     private val checkpointEveryRecords: Long = 0,
     private val groupId: String = "matching",
+    private val syncMode: SyncMode = SyncMode.BATCH,
 ) : AutoCloseable {
     @Volatile
     private var stopped = false
@@ -83,7 +85,7 @@ class MatchingRunner(
             )
         val publishedMarketSeq = KafkaFeedWatermark.lastPublishedSeq(bootstrapServers, Topics.EVENTS_MARKET)
         val publishedAccountSeq = KafkaFeedWatermark.lastPublishedSeq(bootstrapServers, Topics.EVENTS_ACCOUNT)
-        commandLog = FileCommandSegmentedLog(dataDir.resolve("journal"))
+        commandLog = FileCommandSegmentedLog(dataDir.resolve("journal"), syncMode = syncMode)
         val translator = FeedTranslator(publishedMarketSeq, publishedAccountSeq)
         orderService =
             OrderService(

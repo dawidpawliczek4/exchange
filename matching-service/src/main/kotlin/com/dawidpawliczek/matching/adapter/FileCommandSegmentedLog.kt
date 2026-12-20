@@ -15,6 +15,7 @@ import kotlin.io.path.nameWithoutExtension
 class FileCommandSegmentedLog(
     private val dir: Path,
     private val maxSegmentBytes: Long = 64L * 1024 * 1024,
+    private val syncMode: SyncMode = SyncMode.BATCH,
 ) : CommandLog {
     private val log = System.getLogger(FileCommandSegmentedLog::class.java.name)
 
@@ -33,11 +34,16 @@ class FileCommandSegmentedLog(
         val current = channel
         val target = if (current == null || current.size() >= maxSegmentBytes) roll(position) else current
         while (frame.hasRemaining()) target.write(frame)
+        if (syncMode == SyncMode.RECORD) {
+            target.force(false)
+        }
     }
 
     @Synchronized
     override fun sync() {
-        channel?.force(false)
+        if (syncMode == SyncMode.BATCH) {
+            channel?.force(false)
+        }
     }
 
     @Synchronized
@@ -96,11 +102,17 @@ class FileCommandSegmentedLog(
             "journal segment $previous does not start before position $position"
         }
         channel?.let {
-            it.force(false)
+            if (syncMode != SyncMode.NONE) {
+                it.force(false)
+            }
             it.close()
         }
         val next = open(dir.resolve(fileName(position)))
-        FileChannel.open(dir, StandardOpenOption.READ).use { it.force(true) }
+        FileChannel.open(dir, StandardOpenOption.READ).use {
+            if (syncMode != SyncMode.NONE) {
+                it.force(true)
+            }
+        }
         channel = next
         return next
     }

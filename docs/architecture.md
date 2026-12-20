@@ -225,7 +225,10 @@ writer starts a new segment once the current one reaches its size limit. In the 
 segment replay cuts the file at a bad frame, so the writer appends right after the last
 good record and a partially written tail is harmless. A bad frame in an earlier segment
 stops startup, because those records were synced. So does a segment that does not end
-where the next one starts. A checkpoint deletes the segments that end before its
+where the next one starts. The journal syncs once per batch by default. It can also sync
+after every record, or never, which leaves durability to the operating system and exists
+for measurement. A journal that never syncs can lose the end of an earlier segment in a
+power loss, and startup then stops. A checkpoint deletes the segments that end before its
 snapshot's position; the last segment always stays. An incompatible format change means
 wiping the journal, since there is no production data to migrate
 ([resetting state](operations.md#resetting-state)).

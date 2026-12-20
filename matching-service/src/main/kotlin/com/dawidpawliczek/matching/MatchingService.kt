@@ -1,5 +1,6 @@
 package com.dawidpawliczek.matching
 
+import com.dawidpawliczek.matching.adapter.SyncMode
 import java.nio.file.Path
 
 fun main() {
@@ -11,6 +12,7 @@ fun main() {
             heartbeatPath = Path.of("/tmp/alive"),
             metricsPort = 9400,
             checkpointEveryRecords = System.getenv("CHECKPOINT_EVERY_RECORDS")?.toLong() ?: 1_000_000,
+            syncMode = SyncMode.valueOf((System.getenv("WAL_SYNC") ?: "batch").uppercase()),
         )
     Runtime.getRuntime().addShutdownHook(Thread { runner.close() })
     runner.start()

@@ -4,6 +4,8 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.EnumSource
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import java.nio.file.Files
@@ -16,7 +18,7 @@ class FileCommandSegmentedLogTest {
     @TempDir
     lateinit var dir: Path
 
-    private fun open() = FileCommandSegmentedLog(dir, maxSegmentBytes = 3 * FRAME)
+    private fun open(syncMode: SyncMode = SyncMode.BATCH) = FileCommandSegmentedLog(dir, maxSegmentBytes = 3 * FRAME, syncMode = syncMode)
 
     private fun payload(position: Int): ByteArray = ByteArray(16) { (position + it).toByte() }
 
@@ -67,6 +69,18 @@ class FileCommandSegmentedLogTest {
 
         assertEquals(Replayed(payloads(0..1), 2), replay())
         assertEquals(1, segments().size)
+    }
+
+    @ParameterizedTest
+    @EnumSource(SyncMode::class)
+    fun everySyncModeWritesAJournalThatReplaysInFull(syncMode: SyncMode) {
+        val log = open(syncMode)
+        (0..6).forEach { log.append(it.toLong(), payload(it)) }
+        log.sync()
+        log.close()
+
+        assertEquals(Replayed(payloads(0..6), 7), replay())
+        assertEquals(3, segments().size)
     }
 
     @Test

@@ -119,7 +119,8 @@ damage. The segmented log test forces rotation with a three-frame segment limit.
 the same contract for the last segment and expects a damaged earlier segment to stop
 replay with the file untouched. It also pins the segment names to the position of their
 first record, a replay that starts inside a segment or on a boundary without reading the
-segments before it, and a missing segment stopping replay. Discarding is pinned by the
+segments before it, and a missing segment stopping replay. Every sync mode must write a
+journal that replays in full; the test cannot see whether a sync reached the disk. Discarding is pinned by the
 file names left behind: a position inside a segment and one on a boundary both keep that
 segment, and the last segment survives any position. A layout test pins the frame to fixed
 bytes, with the standard CRC-32 check value as one fixture.

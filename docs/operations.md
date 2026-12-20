@@ -51,6 +51,7 @@ before committing.
 | `KAFKA_BOOTSTRAP_SERVERS`               | matching service, crowd | `localhost:9092`                            |
 | `DATA_DIR`                              | matching service        | the working directory                       |
 | `CHECKPOINT_EVERY_RECORDS`              | matching service        | 1000000, and 0 turns the count off          |
+| `WAL_SYNC`                              | matching service        | `batch`; also `record` and `none`           |
 | `SPRING_KAFKA_BOOTSTRAP_SERVERS`        | gateway                 | `localhost:9092`                            |
 | `SPRING_DATASOURCE_URL`                 | gateway                 | `jdbc:postgresql://localhost:5432/exchange` |
 | `SPRING_DATASOURCE_USERNAME`            | gateway                 | `exchange`                                  |
