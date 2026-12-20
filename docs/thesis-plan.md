@@ -75,7 +75,7 @@ Details are decided when this work starts.
 - [ ] Autoscaling: HPA on the gateway, PodDisruptionBudgets for the matching service and Kafka, requests and limits from measurements
 - [ ] Dashboards for engine, gateway, Kafka lag and JVM; alerts on consumer lag, missing engine heartbeat, p99 over threshold and pod restarts
 - [ ] Runbook: start and stop, recovery from a checkpoint, journal rotation, one procedure per alert
-- [ ] Load test: the crowd through Kafka plus k6 against the gateway; throughput, p99, HPA behaviour, repeatable results from the cloud
+- [ ] Load test: the crowd through Kafka plus Gatling against the gateway, stepped to saturation; tuned in the homelab, then run on EKS with the same scenario and manifests; throughput and p99 per step, two runs from clean state
 - [ ] kind with the same manifests as the local demo stage
 
 ### F. Measurements
@@ -111,7 +111,7 @@ and margin, LLM agents, manipulation detection, treasury, multi-region.
 ## 3. Cut order
 
 1. Extras go without discussion.
-2. k6 gives way to the crowd as the only load generator.
+2. Gatling gives way to the crowd as the only load generator.
 3. ArgoCD gives way to `kubectl apply`; HPA and PDB give way to static replicas.
 4. The market maker gives way to the zero-intelligence crowd alone.
 5. Alerts shrink to consumer lag, heartbeat and p99.
@@ -127,7 +127,7 @@ documentation.
 | 20–31.10    | Formalities and layouts    | Advisor meeting 27.10, topic registration; golden bytes and layout freeze; `submitOffer` decision                                    | 15–25  |
 | November    | Closing the exchange       | Gateway projections and endpoints, frontend, market maker; start of Terraform and EKS with `aws-up` and `aws-down`                  | 70–95  |
 | December    | Cloud and checkpoint       | EKS complete with Strimzi, services, ingress, IRSA, ArgoCD, HPA, PDB, dashboards, alerts; checkpointing with the recovery measurement. Feature freeze 20.12 | 80–110 |
-| 1–15.01     | Evidence and load          | DST minimal, JSON pinning, k6 and the crowd in the cloud, engine measurement campaign on frozen code, runbook                        | 50–70  |
+| 1–15.01     | Evidence and load          | DST minimal, JSON pinning, Gatling and the crowd in the cloud, engine measurement campaign on frozen code, runbook                   | 50–70  |
 | 15–31.01    | Text                       | Full text, user and programmer documentation, comparison table, presentation; submission at least 7 days before the defense          | 40–60  |
 | February    | Defense                    | Demo on kind locally, on AWS if the cluster is up                                                                                    | 15–25  |
 
@@ -165,8 +165,8 @@ the UI, places an order and sees it in the book and in the balance. Then `kill -
 the matching service: recovery from a checkpoint in front of the committee, with a
 counter of records replayed since the checkpoint and the recovery time. The market
 returns and the order is still in the book. A Grafana alert fires and clears. The last
-slide shows recovery with and without a checkpoint, k6 results from EKS and HPA scaling
-the gateway under load.
+slide shows recovery with and without a checkpoint and the Gatling results from the
+homelab and EKS.
 
 ## 8. To settle with the advisor on 27.10
 
@@ -180,7 +180,7 @@ the gateway under load.
 | Area                     | Sources                                                                                                                                         |
 |--------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------|
 | engines and durability   | exchange-core; CoinTossX (SoftwareX 2021); Fowler, The LMAX Architecture; Thompson et al., Disruptor; TigerBeetle; Mohan et al., ARIES; Petrov, Database Internals; Kleppmann, DDIA ch. 3, 7, 11; Pillai et al. (OSDI 2014); Rebello et al. (ATC 2020); FoundationDB on simulation testing |
-| operations               | Beyer et al., Site Reliability Engineering; Burns and Ibryam, Kubernetes Patterns; EKS, Strimzi, ArgoCD and k6 documentation; Monitoring with Prometheus |
+| operations               | Beyer et al., Site Reliability Engineering; Burns and Ibryam, Kubernetes Patterns; EKS, Strimzi, ArgoCD and Gatling documentation; Monitoring with Prometheus |
 | measurement method       | Kalibera and Jones (ISMM 2013); Georges et al. (OOPSLA 2007); Tene, How NOT to Measure Latency; Ousterhout (CACM 2018); Shipilëv, JVM Anatomy Quarks |
 | market context           | Harris; Gode and Sunder (1993); Avellaneda and Stoikov (2008); ABIDES                                                                            |
 
