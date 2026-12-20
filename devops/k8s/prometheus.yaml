@@ -12,6 +12,10 @@ data:
       - job_name: matching-service
         static_configs:
           - targets: ["matching.exchange.svc.cluster.local:9400"]
+      - job_name: gateway
+        metrics_path: /actuator/prometheus
+        static_configs:
+          - targets: ["gateway.exchange.svc.cluster.local:8081"]
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -47,7 +51,7 @@ spec:
         fsGroup: 65534
       containers:
         - name: prometheus
-          image: prom/prometheus:v3.1.0
+          image: prom/prometheus:v3.17.0
           args:
             - --config.file=/etc/prometheus/prometheus.yml
             - --storage.tsdb.path=/prometheus

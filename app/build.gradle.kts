@@ -14,6 +14,7 @@ dependencies {
     implementation(libs.flywayCore)
     runtimeOnly(libs.flywayPostgresql)
     implementation(libs.springdocWebmvcUi)
+    implementation(libs.micrometerPrometheus)
     runtimeOnly(libs.jacksonModuleKotlin)
     implementation(libs.jjwtApi)
     runtimeOnly(libs.jjwtImpl)

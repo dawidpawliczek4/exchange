@@ -26,8 +26,14 @@ class SecurityConfig(
             .sessionManagement { it.sessionCreationPolicy(SessionCreationPolicy.STATELESS) }
             .authorizeHttpRequests {
                 it
-                    .requestMatchers("/actuator/**", "/auth/credentials/**", "/auth/session/**", "/marketdata/**")
-                    .permitAll()
+                    .requestMatchers(
+                        "/actuator/**",
+                        "/livez",
+                        "/readyz",
+                        "/auth/credentials/**",
+                        "/auth/session/**",
+                        "/marketdata/**",
+                    ).permitAll()
                 if (apiDocsEnabled) {
                     it.requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                 }

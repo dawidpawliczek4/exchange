@@ -23,5 +23,5 @@ WORKDIR /app
 RUN useradd --system --uid 10001 appuser
 USER appuser
 COPY --from=builder /build/app/build/libs/app.jar app.jar
-EXPOSE 8080
+EXPOSE 8080 8081
 ENTRYPOINT ["java", "-jar", "app.jar"]

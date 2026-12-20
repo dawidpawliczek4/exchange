@@ -20,15 +20,24 @@ spring:
             ddl-auto: validate
         open-in-view: false
 management:
+    server:
+        port: 8081
     endpoint:
         health:
             probes:
                 enabled: true
-            show-details: always
+                add-additional-paths: true
+            show-details: never
     endpoints:
         web:
             exposure:
-                include: health,info
+                include: health,info,prometheus
+    metrics:
+        tags:
+            application: gateway
+        distribution:
+            percentiles-histogram:
+                http.server.requests: true
 
 exchange:
     projection:

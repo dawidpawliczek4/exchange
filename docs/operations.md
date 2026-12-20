@@ -18,7 +18,7 @@ cd frontend && pnpm dev
 | Service          | Needs                                            | Listens on | State                                 |
 |------------------|--------------------------------------------------|------------|---------------------------------------|
 | matching service | Kafka                                            | 9400       | WAL and snapshot in `DATA_DIR`        |
-| gateway          | Kafka, TimescaleDB                               | 8080       | the database                          |
+| gateway          | Kafka, TimescaleDB                               | 8080, 8081 | the database                          |
 | bot crowd        | Kafka, a matching service, the migrated database |            | bot user rows; runs until interrupted |
 | frontend         | the gateway and a source of trades               | 5173       | none                                  |
 

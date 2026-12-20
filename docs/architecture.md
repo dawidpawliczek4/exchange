@@ -276,8 +276,9 @@ so the caller can cancel an order or match a deposit to its outcome
 
 Auth is stateless JWT with the user id as subject. Register, login, refresh and logout
 are public. Order endpoints take the user id from the token, never from the body. Market
-data and actuator paths are public by prefix, because the WebSocket handshake is a plain
-HTTP request.
+data paths are public by prefix, because the WebSocket handshake is a plain HTTP request.
+The liveness and readiness probes are public. Metrics and full health sit on a
+management port that nothing publishes.
 
 Users, credentials and sessions live in TimescaleDB under Flyway
 ([ADR-0007](adr/0007-candles-from-trades-tape-in-timescaledb.md)). The schema is
@@ -487,9 +488,9 @@ on money ([ADR-0001](adr/0001-ledger-in-hot-path.md)).
 
 ## Observability
 
-Prometheus scrapes the matching service. Grafana renders an orders-per-second dashboard,
-provisioned from files with a fixed datasource uid. The fixed uid keeps the dashboard
-working across installs and resets.
+Prometheus scrapes the matching service and the gateway. Grafana renders an
+orders-per-second dashboard, provisioned from files with a fixed datasource uid. The fixed
+uid keeps the dashboard working across installs and resets.
 
 ## Limits and defaults
 
@@ -497,6 +498,7 @@ working across installs and resets.
 |----------------------------|--------------------------------------------------------|
 | Engine queue capacity      | 65 536 commands                                        |
 | Metrics, checkpoint port   | 9400                                                   |
+| Gateway management port    | 8081                                                   |
 | Checkpoint interval        | 1 000 000 journal records, provisional                 |
 | Heartbeat interval         | 5 s                                                    |
 | Prometheus scrape interval | 15 s                                                   |

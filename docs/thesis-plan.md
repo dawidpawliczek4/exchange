@@ -101,6 +101,7 @@ Details are decided when this work starts.
 4. A private WebSocket instead of polling `GET /account`
 5. AWS-managed observability (AMP, AMG) instead of the in-cluster pair
 6. Type-level reservations: a reservation object the order carries, so a release without a reservation does not compile; the reserved counter (ADR-0015) already fail-stops it at runtime
+7. A stalled book projection reports the book unavailable on its endpoint and stream; today it keeps serving its last state
 
 ### Further work: a thesis chapter, not built
 
