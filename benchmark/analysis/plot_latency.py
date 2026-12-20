@@ -4,7 +4,9 @@
     python3 plot_latency.py ../results/2026-08-27_latency-mac -o ../figures
 
 Input: HdrHistogram interval logs written by LatencyBenchmark, one file per
-measured iteration, named latency-p<periodNs>-f<pid>-i<NN>.hlog. All files
+measured iteration, named latency-<wal>-p<periodNs>-f<pid>-i<NN>.hlog. Files
+without the <wal> part come from runs that had only the in-memory journal and
+count as "memory". --wal picks the journal variant to plot. All its files
 sharing a periodNs are merged into a single histogram (histogram addition is
 exact, unlike averaging percentile tables), so the plotted curve represents
 the full distribution across forks and iterations.
@@ -33,21 +35,20 @@ INK_MUTED = "#898781"
 GRID = "#e1e0d9"
 SERIES = ["#2a78d6", "#d6702a", "#3d9c4f", "#a04bd6", "#c23b3b"]
 
-FILE_RE = re.compile(r"latency-p(\d+)-f\d+-i\d+\.hlog$")
+FILE_RE = re.compile(r"latency-(?:([a-z-]+)-)?p(\d+)-f\d+-i\d+\.hlog$")
+DEFAULT_WAL = "memory"
 
 PERCENTILE_TICKS = [0.0, 90.0, 99.0, 99.9, 99.99, 99.999]
 
 
-def load_merged(results_dir):
+def load_merged(results_dir, wal):
     merged = {}
-    files = sorted(results_dir.glob("latency-p*-f*-i*.hlog"))
-    if not files:
-        sys.exit(f"no latency-p*.hlog files in {results_dir}")
+    files = sorted(results_dir.glob("latency-*.hlog"))
     for path in files:
         m = FILE_RE.search(path.name)
-        if not m:
+        if not m or (m.group(1) or DEFAULT_WAL) != wal:
             continue
-        period_ns = int(m.group(1))
+        period_ns = int(m.group(2))
         target = merged.setdefault(period_ns, HdrHistogram(1, 3600_000_000_000, 3))
         reader = HistogramLogReader(str(path), HdrHistogram(1, 3600_000_000_000, 3))
         n = 0
@@ -59,6 +60,8 @@ def load_merged(results_dir):
             n += 1
         if n == 0:
             sys.exit(f"{path}: no interval histogram decoded — file truncated?")
+    if not merged:
+        sys.exit(f"no latency .hlog files for wal '{wal}' in {results_dir}")
     return merged
 
 
@@ -137,9 +140,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("results_dir", type=pathlib.Path)
     parser.add_argument("-o", "--out", type=pathlib.Path, default=pathlib.Path("../figures"))
+    parser.add_argument("--wal", default=DEFAULT_WAL, help="journal variant to plot")
     args = parser.parse_args()
 
-    merged = load_merged(args.results_dir)
+    merged = load_merged(args.results_dir, args.wal)
     print_summary(merged)
     render(merged, args.out)
     print(f"\nwritten: {args.out}/latency-percentiles.{{svg,pdf,png}}")

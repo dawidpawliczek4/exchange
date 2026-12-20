@@ -15,7 +15,7 @@ stay reproducible.
 |----------------------|----------------------------------------------|----------------------------------|-----------------------------|
 | `OrderBookBenchmark` | what one book operation costs                | the pure order book, no I/O      | throughput, closed loop     |
 | `LatencyBenchmark`   | latency distribution at a given arrival rate | engine with queue, WAL in memory | single shot, lifecycle only |
-| not yet built        | what durability adds                         | engine with the WAL on disk      |                             |
+| `LatencyBenchmark`   | what durability adds                         | engine with queue, WAL on disk   | single shot, lifecycle only |
 
 | Setting         | Book harness                 | Latency harness                              |
 |-----------------|------------------------------|----------------------------------------------|
@@ -25,7 +25,8 @@ stay reproducible.
 | Heap            | 2 GB, fixed and pre-touched  | JVM default                                  |
 | Work per unit   | 50 000 orders per invocation | 5 s of arrivals per iteration                |
 | Parameter       | spread 10, 100, 1000, 10 000 | arrival rate 100/s, 1k/s, 10k/s, 100k/s      |
-| State           | fresh book per invocation    | fresh engine and in-memory WAL per iteration |
+| WAL             | none                         | memory; disk synced per batch, record, never |
+| State           | fresh book per invocation    | fresh engine and WAL per iteration           |
 | Workload spread | the parameter                | 100                                          |
 
 The workload is deterministic with seed 42. It holds limit orders only, priced uniformly
@@ -145,7 +146,7 @@ number.
 - [ ] A sampling-mode benchmark for micro-level percentiles
 - [ ] Gaussian price generator with sigma as a parameter, generated once per trial
 - [ ] Pre-fill the book to a given depth before measuring
-- [ ] Latency harness on the file WAL: group fsync, per-record fsync and none, the layered engine measurement of the [thesis plan](thesis-plan.md#f-measurements)
+- [x] Latency harness on the file WAL: group fsync, per-record fsync and none, the layered engine measurement of the [thesis plan](thesis-plan.md#f-measurements)
 - [ ] A/B of the book harness without the open-order index; if it explains the 23 ns/op, try a primitive-keyed map
 - [ ] Second before and after pair for the dropped monitor
 - [ ] Re-run every sweep on the measurement machine after code freeze

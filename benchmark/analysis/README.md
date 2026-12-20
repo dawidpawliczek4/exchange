@@ -16,17 +16,21 @@ than archived. That holds only as long as the toolchain is fixed — hence the e
 in `requirements.txt`; loosen them and the thesis figures stop being reproducible.
 
 The open-loop latency benchmark writes its own archival files directly
-(`LatencyBenchmark` → `../results/<date>_<run>/latency-p*.hlog`, one HdrHistogram
-interval log per measured iteration; `results.dir` system property picks the dir):
+(`LatencyBenchmark` → `../results/<date>_<run>/latency-<wal>-p*.hlog`, one HdrHistogram
+interval log per measured iteration; `results.dir` system property picks the dir).
+`<wal>` is the journal variant; the file variants write their journal under `wal.dir`,
+by default the system temp directory, which on Linux is often memory-backed, so point
+it at a real disk:
 
 ```bash
-java -Dresults.dir=benchmark/results/$(date +%F)_latency-<machine> \
+java -Dresults.dir=benchmark/results/$(date +%F)_latency-<machine> -Dwal.dir=<disk> \
     -jar benchmark/build/libs/benchmark-jmh.jar LatencyBenchmark
 
-.venv/bin/python plot_latency.py ../results/<date>_latency-<machine> -o ../figures
+.venv/bin/python plot_latency.py ../results/<date>_latency-<machine> --wal file-batch -o ../figures
 ```
 
-`plot_latency.py` merges the logs per arrival rate (exact histogram addition
+`plot_latency.py` plots one journal variant, `memory` unless `--wal` says otherwise, and
+reads files without the variant in their name as `memory`. It merges the logs per arrival rate (exact histogram addition
 across forks and iterations, not averaging of percentile tables) and renders the
 latency-vs-percentile figure. Annotation defaults (`@Fork(10)`) are sized for the
 final campaign; for exploration override from the CLI: `-f 3 -wi 3 -i 5`.

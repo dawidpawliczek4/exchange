@@ -13,6 +13,7 @@ java {
 dependencies {
     implementation(project(":engine"))
     implementation(project(":contracts"))
+    implementation(project(":matching-service"))
     implementation(libs.hdrhistogram)
     jmhAnnotationProcessor("org.openjdk.jmh:jmh-generator-annprocess:1.37")
 }
