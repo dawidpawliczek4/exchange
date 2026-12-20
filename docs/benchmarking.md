@@ -31,6 +31,9 @@ stay reproducible.
 
 The workload is deterministic with seed 42. It holds limit orders only, priced uniformly
 within the spread around 10 000. Sides are a fair coin and quantities run from 1 to 10.
+The latency harness first deposits both assets for each of its 100 users, outside the
+measured part, so the ledger covers every order. It counts the engine's facts and fails
+an iteration in which any order was not accepted.
 
 The latency harness is an open loop with intended start times. The generator fires on a
 fixed schedule whether or not the engine keeps up. Latency runs from the intended start to
@@ -64,7 +67,8 @@ These numbers predate the open-order index. The book is now about 23 ns/op slowe
 
 ## Latency against arrival rate
 
-Run `2026-08-27_latency-mac`, Apple M4 Pro, 3 forks of 5 iterations.
+Run `2026-08-27_latency-mac`, Apple M4 Pro, 3 forks of 5 iterations. The run predates
+the ledger: it measured matching without settlement and does not compare with later runs.
 
 | Arrival rate | Samples | p50     | p99   | p99.9   | Max     |
 |--------------|---------|---------|-------|---------|---------|
