@@ -19,7 +19,7 @@ cd frontend && pnpm dev
 |------------------|--------------------------------------------------|------------|---------------------------------------|
 | matching service | Kafka                                            | 9400       | WAL and snapshot in `DATA_DIR`        |
 | gateway          | Kafka, TimescaleDB                               | 8080, 8081 | the database                          |
-| bot crowd        | Kafka, a matching service, the migrated database |            | bot user rows; runs until interrupted |
+| bot crowd        | Kafka, a matching service, the migrated database | 9401       | bot user rows; runs until interrupted |
 | frontend         | the gateway and a source of trades               | 5173       | none                                  |
 
 The database is TimescaleDB everywhere: Compose, Kubernetes and both Testcontainers

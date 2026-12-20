@@ -23,4 +23,5 @@ FROM eclipse-temurin:25-jre AS runtime
 RUN useradd --system --uid 10001 appuser
 COPY --from=builder /build/agent-crowd/build/install/agent-crowd/ /opt/agent-crowd/
 USER appuser
+EXPOSE 9401
 ENTRYPOINT ["/opt/agent-crowd/bin/agent-crowd"]

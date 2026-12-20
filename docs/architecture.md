@@ -488,9 +488,11 @@ on money ([ADR-0001](adr/0001-ledger-in-hot-path.md)).
 
 ## Observability
 
-Prometheus scrapes the matching service and the gateway. Grafana renders an
-orders-per-second dashboard, provisioned from files with a fixed datasource uid. The fixed
-uid keeps the dashboard working across installs and resets.
+Prometheus scrapes the matching service, the gateway and the crowd. The crowd counts the
+commands it sends and the matching service counts the commands it processes, so the two
+rates show whether the engine keeps up. Grafana renders an orders-per-second dashboard,
+provisioned from files with a fixed datasource uid. The fixed uid keeps the dashboard
+working across installs and resets.
 
 ## Limits and defaults
 
@@ -499,6 +501,7 @@ uid keeps the dashboard working across installs and resets.
 | Engine queue capacity      | 65 536 commands                                        |
 | Metrics, checkpoint port   | 9400                                                   |
 | Gateway management port    | 8081                                                   |
+| Crowd metrics port         | 9401                                                   |
 | Checkpoint interval        | 1 000 000 journal records, provisional                 |
 | Heartbeat interval         | 5 s                                                    |
 | Prometheus scrape interval | 15 s                                                   |
