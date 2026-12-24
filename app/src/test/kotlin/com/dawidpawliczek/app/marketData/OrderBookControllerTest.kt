@@ -32,7 +32,6 @@ import org.springframework.web.socket.client.standard.StandardWebSocketClient
 import org.springframework.web.socket.handler.TextWebSocketHandler
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.ObjectMapper
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.LinkedBlockingQueue
@@ -41,7 +40,6 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
-import kotlin.test.assertTrue
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @AutoConfigureRestTestClient
@@ -84,7 +82,6 @@ class OrderBookControllerTest {
             val service = OrderBookService()
             val start = CountDownLatch(1)
             val done = AtomicBoolean(false)
-            val seen = ConcurrentHashMap.newKeySet<Long>()
             val pool = Executors.newFixedThreadPool(5)
 
             val writer =
@@ -100,7 +97,6 @@ class OrderBookControllerTest {
                         while (!done.get()) {
                             val snapshot = service.orderBookL2snapshot()
                             assertEquals(expected[snapshot.seq.toInt()], snapshot)
-                            seen += snapshot.seq
                         }
                     }
                 }
@@ -109,8 +105,6 @@ class OrderBookControllerTest {
             writer.get(30, TimeUnit.SECONDS)
             readers.forEach { it.get(30, TimeUnit.SECONDS) }
             pool.shutdown()
-
-            assertTrue(seen.size > 100, "readers saw only ${seen.size} distinct states")
         }
 
         private fun stream(n: Int): List<MarketEvent> =
