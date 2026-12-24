@@ -138,6 +138,9 @@ kind overlay, and `just deploy eks` applies the other. Prometheus and Grafana st
 Kustomize: the monitoring recipe generates the dashboard config map from the same
 dashboard files Compose uses.
 
+Every push to `main` that passes the tests publishes the service and crowd images to
+GitHub's container registry. The tag is the commit hash.
+
 ### Local cluster with kind
 
 ```bash
