@@ -57,6 +57,8 @@ jobs:
             dockerfile: devops/matching-service.Dockerfile
           - image: crowd
             dockerfile: devops/agent-crowd.Dockerfile
+          - image: frontend
+            dockerfile: devops/frontend.Dockerfile
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
