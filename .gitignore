@@ -63,6 +63,9 @@ override.tf.json
 terraform.rc
 tfplan
 
+### Kubernetes ###
+devops/k8s/overlays/*/secrets.env
+
 ### Claude Code ###
 .claude/
 .jqwik-database
