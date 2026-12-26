@@ -1,5 +1,6 @@
 package com.dawidpawliczek.app.command.structures
 
+import com.dawidpawliczek.app.command.service.CommandService
 import com.dawidpawliczek.contracts.Asset
 import com.dawidpawliczek.contracts.Side
 import io.swagger.v3.oas.annotations.media.Schema
@@ -26,7 +27,7 @@ data class PlaceOrderResponse(
 @Schema(description = "A deposit of one asset")
 data class DepositRequest(
     val asset: Asset,
-    @field:Schema(description = "Amount in units of the asset; positive")
+    @field:Schema(description = "Amount in units of the asset; from 1 to ${CommandService.MAX_DEPOSIT}")
     val quantity: Long,
     @field:Schema(description = "Caller's id for the deposit, positive; a random one below 2^53 is assigned when absent")
     val clientDepositId: Long? = null,

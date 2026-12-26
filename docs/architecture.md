@@ -273,6 +273,8 @@ returns 202 before the command is durable. A place or deposit without a client i
 a random one below 2^53, so it survives a JavaScript number. The response echoes the id,
 so the caller can cancel an order or match a deposit to its outcome
 ([ADR-0014](adr/0014-deposits-carry-a-client-deposit-id-for-correlation-only.md)).
+The gateway rejects a deposit above a fixed limit. Deposits are free, and the engine
+relies on this limit to keep balances far from overflow.
 
 Auth is stateless JWT with the user id as subject. Register, login, refresh and logout
 are public. Order endpoints take the user id from the token, never from the body. Market
@@ -510,6 +512,7 @@ working across installs and resets.
 | Candle query range         | default the last hour, at most 24 h, start before end  |
 | Generated client order id  | below 2^53                                             |
 | WebSocket reconnect delay  | 2 s                                                    |
+| Largest deposit            | 1 000 000 000 units of either asset, gateway only      |
 | Bot deposit                | 1 000 000 000 quote, 1 000 000 base                    |
 | Bot order                  | quantity 1 to 10, price within the band around the mid |
 | Bot sleep between orders   | 50 to 500 ms                                           |

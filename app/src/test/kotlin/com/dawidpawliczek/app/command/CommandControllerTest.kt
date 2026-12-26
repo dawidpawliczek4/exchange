@@ -5,6 +5,7 @@ import com.dawidpawliczek.app.auth.JwtService
 import com.dawidpawliczek.app.auth.user.User
 import com.dawidpawliczek.app.command.publisher.CommandPublisher
 import com.dawidpawliczek.app.command.service.ClientIds
+import com.dawidpawliczek.app.command.service.CommandService
 import com.dawidpawliczek.app.command.structures.DepositRequest
 import com.dawidpawliczek.app.command.structures.DepositResponse
 import com.dawidpawliczek.app.command.structures.PlaceOrderRequest
@@ -245,6 +246,37 @@ class CommandControllerTest {
             .exchange()
             .expectStatus()
             .isBadRequest()
+
+        verifyNoInteractions(publisher)
+    }
+
+    @Test
+    fun acceptsDepositAtTheLimit() {
+        client
+            .post()
+            .uri("/deposit")
+            .header("Authorization", "Bearer ${tokenFor(42L)}")
+            .body(DepositRequest(Asset.QUOTE, CommandService.MAX_DEPOSIT, clientDepositId = 2001))
+            .exchange()
+            .expectStatus()
+            .isAccepted()
+
+        verify(publisher).publish(DepositCommand(42, 2001, Asset.QUOTE, CommandService.MAX_DEPOSIT))
+    }
+
+    @Test
+    fun rejectsDepositAboveTheLimit() {
+        client
+            .post()
+            .uri("/deposit")
+            .header("Authorization", "Bearer ${tokenFor(42L)}")
+            .body(DepositRequest(Asset.QUOTE, CommandService.MAX_DEPOSIT + 1))
+            .exchange()
+            .expectStatus()
+            .isBadRequest()
+            .expectBody()
+            .jsonPath("$.detail")
+            .isEqualTo("Deposit quantity must be between 1 and 1000000000")
 
         verifyNoInteractions(publisher)
     }

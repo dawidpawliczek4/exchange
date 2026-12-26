@@ -42,10 +42,17 @@ class CommandService(
         request: DepositRequest,
     ): DepositResponse {
         val clientDepositId = request.clientDepositId ?: clientIds.next()
-        if (request.quantity <= 0 || clientDepositId <= 0) {
+        if (request.quantity !in 1..MAX_DEPOSIT) {
+            throw IllegalArgumentException("Deposit quantity must be between 1 and $MAX_DEPOSIT")
+        }
+        if (clientDepositId <= 0) {
             throw IllegalArgumentException("Invalid request")
         }
         publisher.publish(DepositCommand(userId, clientDepositId, request.asset, request.quantity))
         return DepositResponse(clientDepositId)
+    }
+
+    companion object {
+        const val MAX_DEPOSIT = 1_000_000_000L
     }
 }
