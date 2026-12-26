@@ -135,7 +135,7 @@ matching service with its journal volume, the gateway and the frontend behind ng
 | Overlay   | Images from                 | Traffic enters through           | Secrets                                    |
 |-----------|-----------------------------|----------------------------------|--------------------------------------------|
 | `kind`    | the local Docker build      | a port forward                   | development defaults                       |
-| `eks`     | GitHub's container registry | an AWS load balancer             | JWT key from a local file                  |
+| `eks`     | GitHub's container registry | Cloudflare and an AWS balancer   | JWT key and DNS token from a local file    |
 | `homelab` | GitHub's container registry | a Cloudflare Tunnel, LAN and VPN | JWT key and tunnel token from a local file |
 
 Every overlay pulls the Strimzi operator at a pinned version. `just deploy` applies the
@@ -199,6 +199,29 @@ nginx limits requests per client address and answers 429 above the limit.
 
 The client address comes from a header Cloudflare sets, so requests from the LAN or the
 VPN are not limited.
+
+### AWS with EKS
+
+The EKS environment runs the same manifests and images as the homelab and starts with empty
+state. It lives only for a session, at <https://exchange-aws.pawliczek.dev>.
+
+```
+browser → Cloudflare → load balancer → nginx → frontend files
+                                             → /api → gateway
+```
+
+TLS ends at Cloudflare and again at the load balancer. Behind the balancer traffic is plain
+HTTP inside the VPC. The balancer accepts connections from Cloudflare's addresses only,
+because nginx trusts the client address Cloudflare sends. A controller in the cluster keeps
+the DNS record pointed at the current balancer.
+
+The account needs four things before the first deploy:
+
+1. The shared Terraform stack applied, and the validation record it prints added to the
+   Cloudflare zone.
+2. The zone's TLS mode set to Full (strict).
+3. A Cloudflare API token with Zone Read and DNS Edit on that zone.
+4. A `secrets.env` in the EKS overlay, copied from the example file beside it.
 
 ## Resetting state
 

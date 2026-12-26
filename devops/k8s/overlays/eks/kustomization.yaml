@@ -5,6 +5,7 @@ resources:
   - ../../base
   - storageclass.yaml
   - ingress.yaml
+  - external-dns.yaml
 components:
   - ../../components/public
 secretGenerator:
