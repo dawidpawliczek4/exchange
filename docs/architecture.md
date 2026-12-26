@@ -27,7 +27,7 @@ the services adapt it to Kafka and HTTP.
 | `:matching-service` | Kotlin                | Hosts the engine off Kafka, translates facts to events, owns metrics          |
 | `:app`              | Kotlin, Spring Boot 4 | Gateway: JWT auth, order REST, market-data WebSocket, trades tape, candles    |
 | `:agent-crowd`      | Kotlin                | Seeded zero-intelligence bots with their own user rows, producing to Kafka     |
-| `:frontend`         | Vue 3, TypeScript     | Trading UI with a candle chart; not yet served by the gateway                 |
+| `:frontend`         | Vue 3, TypeScript     | Trading UI with a candle chart, served by nginx in front of the gateway       |
 | `:benchmark`        | Java, JMH             | Engine harnesses, see [benchmarking.md](benchmarking.md)                      |
 | `:e2e`              | Kotlin, tests only    | Testcontainers Kafka and TimescaleDB, gateway and matching service in-process |
 

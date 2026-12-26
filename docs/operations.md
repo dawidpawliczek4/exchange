@@ -27,14 +27,14 @@ setups. It must be the Community build, because continuous aggregates need its l
 A plain Postgres image fails at gateway boot, since the schema migration creates the
 extension.
 
-The UI opens the gateway's WebSocket directly, so it needs trades from the crowd or from
-`just demo`. When the gateway runs elsewhere, set its WebSocket host in the frontend's
+The UI reaches the gateway through the dev server's proxy and needs trades from the crowd
+or from `just demo`. When the gateway runs elsewhere, set its WebSocket host in the frontend's
 local env file. The Gradle dev task starts the same Vite server through Gradle's own Node,
 for machines without pnpm. The Gradle frontend build produces a static bundle for CI and
 images.
 
 The gateway serves its OpenAPI description and a Swagger UI at `/swagger-ui.html`. The EKS
-overlay turns both off.
+and homelab overlays turn both off.
 
 ```bash
 ./gradlew build
@@ -68,7 +68,7 @@ before committing.
 | `DATABASE_URL`                          | crowd                   | `jdbc:postgresql://localhost:5432/exchange` |
 | `DATABASE_USERNAME`                     | crowd                   | `exchange`                                  |
 | `DATABASE_PASSWORD`                     | crowd                   | `exchange`                                  |
-| `VITE_WS_URL`                           | frontend                | `ws://localhost:8080`                       |
+| `VITE_WS_URL`                           | frontend                | the page's own origin, under `/api`         |
 
 ## Build system
 
@@ -130,16 +130,21 @@ edits it and starts from an empty volume.
 
 The manifests are a Kustomize base with one overlay per cluster. The base holds three
 namespaces and a Strimzi-managed Kafka with its topics. It also holds the database, the
-matching service with its journal volume and the gateway. The EKS overlay adds a storage
-class, an ingress and the registry image names.
+matching service with its journal volume and the gateway.
 
-Both overlays pull the Strimzi operator at a pinned version. `just deploy` applies the
-kind overlay, and `just deploy eks` applies the other. Prometheus and Grafana stay outside
-Kustomize: the monitoring recipe generates the dashboard config map from the same
+| Overlay   | Images from                 | Traffic enters through           | Secrets                                    |
+|-----------|-----------------------------|----------------------------------|--------------------------------------------|
+| `kind`    | the local Docker build      | a port forward                   | development defaults                       |
+| `eks`     | ECR                         | an AWS load balancer             | development defaults                       |
+| `homelab` | GitHub's container registry | a Cloudflare Tunnel, LAN and VPN | JWT key and tunnel token from a local file |
+
+Every overlay pulls the Strimzi operator at a pinned version. `just deploy` applies the
+kind overlay and takes another overlay's name as its argument. Prometheus and Grafana stay
+outside Kustomize: the monitoring recipe generates the dashboard config map from the same
 dashboard files Compose uses.
 
-Every push to `main` that passes the tests publishes the service and crowd images to
-GitHub's container registry. The tag is the commit hash.
+Every push to `main` that passes the tests publishes the gateway, matching, crowd and
+frontend images to GitHub's container registry. The tag is the full commit hash.
 
 ### Local cluster with kind
 
@@ -152,6 +157,47 @@ just down
 
 The first command builds everything from an empty kind cluster to monitoring. With the
 port forwarded, drive the gateway as under Compose. `just down` deletes the cluster.
+
+### Homelab with k3s
+
+The homelab runs the public instance at <https://exchange.pawliczek.dev> on a single k3s
+node.
+
+```
+browser → Cloudflare → tunnel → cloudflared → nginx → frontend files
+                                                    → /api → gateway
+```
+
+Cloudflare terminates TLS. The tunnel is an outbound connection from the cluster, so the
+router and the host firewall open no port to the internet. Behind it nginx serves the
+frontend and forwards the API and the WebSocket to the gateway over plain HTTP.
+
+The cluster needs three things before the first deploy:
+
+1. k3s with its bundled Traefik disabled, because nginx takes port 80 on the node.
+2. A `secrets.env` in the homelab overlay, copied from the example file beside it. Git
+   ignores it.
+3. A tunnel in the Cloudflare dashboard, with a route from the public hostname to
+   `http://frontend.exchange.svc.cluster.local:80`.
+
+```bash
+just deploy homelab
+just monitoring
+```
+
+To release a new version, set the image tags in the overlay to a published commit hash and
+deploy again. Deploying a changed secret restarts the pods that read it.
+
+nginx limits requests per client address and answers 429 above the limit.
+
+| Requests           | Sustained rate | Burst |
+|--------------------|----------------|-------|
+| login and register | 10 per minute  | 10    |
+| deposits           | 10 per minute  | 5     |
+| place and cancel   | 20 per second  | 40    |
+
+The client address comes from a header Cloudflare sets, so requests from the LAN or the
+VPN are not limited.
 
 ## Resetting state
 

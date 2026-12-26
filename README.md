@@ -2,6 +2,8 @@
 
 A small trading-exchange matching engine, built as a learning project.
 
+A live instance runs at [exchange.pawliczek.dev](https://exchange.pawliczek.dev).
+
 I wanted to understand two things:
 
 1. How an exchange actually works
@@ -112,6 +114,11 @@ block from [Running it](#running-it):
 kubectl port-forward svc/gateway -n exchange 8080:80
 ```
 
+### Homelab (k3s)
+
+The live instance runs on a single k3s node behind a Cloudflare Tunnel. Setup and deployment are in
+[docs/operations.md](docs/operations.md#homelab-with-k3s).
+
 ### Observability
 
 The matching service exposes Micrometer/Prometheus metrics on `:9400/metrics` (order throughput, JVM,
@@ -121,9 +128,9 @@ to click. Post orders with `just demo` and watch the curve.
 
 ### Configuration
 
-The matching service persists every order to a write-ahead log (`journal.bin`) and rebuilds its book
-from it on restart. Under Compose this lives on the `journal` volume, so it survives container
-restarts.
+The matching service writes every command to a segmented write-ahead log and takes periodic
+checkpoints. On restart it loads the last checkpoint and replays the log written after it. Under
+Compose both live on the `journal` volume, so they survive container restarts.
 
 Kafka bootstrap defaults to `localhost:9092`; Compose wires the services to the broker at
 `kafka:29092`. Override per service:
