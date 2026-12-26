@@ -4,6 +4,7 @@ resources:
   - ../../strimzi
   - ../../base
   - frontend.yaml
+  - cloudflared.yaml
 images:
   - name: exchange-gateway
     newName: ghcr.io/dawidpawliczek4/exchange-gateway
@@ -15,7 +16,7 @@ images:
     newName: ghcr.io/dawidpawliczek4/exchange-frontend
     newTag: 6217a818a0922c03c7bb9e61640f05015c63a2f0
 secretGenerator:
-  - name: gateway-jwt
+  - name: exchange-secrets
     namespace: exchange
     envs:
       - secrets.env
@@ -30,7 +31,7 @@ patches:
           name: JWT_SECRET
           valueFrom:
             secretKeyRef:
-              name: gateway-jwt
+              name: exchange-secrets
               key: JWT_SECRET
       - op: add
         path: /spec/template/spec/containers/0/env/-
