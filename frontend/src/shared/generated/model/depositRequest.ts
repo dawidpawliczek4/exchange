@@ -12,7 +12,7 @@ import type { DepositRequestAsset } from './depositRequestAsset';
  */
 export interface DepositRequest {
   asset: DepositRequestAsset;
-  /** Amount in units of the asset; positive */
+  /** Amount in units of the asset; from 1 to 1000000000 */
   quantity: number;
   /**
      * Caller's id for the deposit, positive; a random one below 2^53 is assigned when absent

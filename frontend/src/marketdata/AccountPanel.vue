@@ -50,9 +50,21 @@
         </TabsList>
       </Tabs>
       <div class="flex gap-2">
-        <Input v-model.number="depositForm.quantity" type="number" placeholder="Amount" />
+        <Input
+          v-model.number="depositForm.quantity"
+          type="number"
+          required
+          min="1"
+          :max="MAX_DEPOSIT"
+          placeholder="Amount"
+          aria-label="Deposit amount"
+          aria-describedby="deposit-limit"
+        />
         <Button type="submit" variant="outline">Deposit</Button>
       </div>
+      <p id="deposit-limit" class="text-fg-muted text-xs">
+        Play money, up to {{ MAX_DEPOSIT.toLocaleString('en-US') }} per deposit
+      </p>
     </form>
 
     <p class="text-fg-muted text-xs">{{ lastResult }}</p>
@@ -75,6 +87,7 @@ import type {
 } from '@/shared/generated/model'
 
 const POLL_INTERVAL_MS = 2000
+const MAX_DEPOSIT = 1_000_000_000
 
 const order = reactive({
   side: 'BUY' as PlaceOrderRequestSide,
@@ -120,7 +133,7 @@ async function submitDeposit() {
   )
   lastResult.value = res.ok
     ? `deposit sent, clientDepositId ${res.data.clientDepositId}`
-    : `deposit: ${res.error.message} ${JSON.stringify(res.error.fields)}`
+    : `deposit: ${res.error.message}`
 }
 
 useIntervalFn(loadBalances, POLL_INTERVAL_MS)
