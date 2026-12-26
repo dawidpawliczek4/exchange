@@ -4,39 +4,14 @@ resources:
   - ../../strimzi
   - ../../base
   - cloudflared.yaml
-images:
-  - name: exchange-gateway
-    newName: ghcr.io/dawidpawliczek4/exchange-gateway
-    newTag: abff97f59e2e81b24f9c295e33ae423fc7ec1bfc
-  - name: exchange-matching
-    newName: ghcr.io/dawidpawliczek4/exchange-matching
-    newTag: abff97f59e2e81b24f9c295e33ae423fc7ec1bfc
-  - name: exchange-frontend
-    newName: ghcr.io/dawidpawliczek4/exchange-frontend
-    newTag: 34807b4957db44e87d04cf758ec3254ab3630e05
+components:
+  - ../../components/public
 secretGenerator:
   - name: exchange-secrets
     namespace: exchange
     envs:
       - secrets.env
 patches:
-  - target:
-      kind: Deployment
-      name: gateway
-    patch: |-
-      - op: add
-        path: /spec/template/spec/containers/0/env/-
-        value:
-          name: JWT_SECRET
-          valueFrom:
-            secretKeyRef:
-              name: exchange-secrets
-              key: JWT_SECRET
-      - op: add
-        path: /spec/template/spec/containers/0/env/-
-        value:
-          name: EXCHANGE_API_DOCS_ENABLED
-          value: "false"
   - target:
       kind: Service
       name: frontend

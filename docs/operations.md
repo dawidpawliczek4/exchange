@@ -186,8 +186,8 @@ just deploy homelab
 just monitoring
 ```
 
-To release a new version, set the image tags in the overlay to a published commit hash and
-deploy again. Deploying a changed secret restarts the pods that read it.
+The homelab and EKS overlays share one set of image tags. To release a new version, set
+them to a published commit hash and deploy again. Deploying a changed secret restarts the pods that read it.
 
 nginx limits requests per client address and answers 429 above the limit.
 
