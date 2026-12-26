@@ -36,7 +36,6 @@ metadata:
   name: frontend
   namespace: exchange
 spec:
-  type: LoadBalancer
   selector:
     app: frontend
   ports:

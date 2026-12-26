@@ -7,3 +7,4 @@ resources:
   - topics.yaml
   - gateway.yaml
   - matching.yaml
+  - frontend.yaml

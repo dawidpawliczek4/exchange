@@ -130,7 +130,7 @@ edits it and starts from an empty volume.
 
 The manifests are a Kustomize base with one overlay per cluster. The base holds three
 namespaces and a Strimzi-managed Kafka with its topics. It also holds the database, the
-matching service with its journal volume and the gateway.
+matching service with its journal volume, the gateway and the frontend behind nginx.
 
 | Overlay   | Images from                 | Traffic enters through           | Secrets                                    |
 |-----------|-----------------------------|----------------------------------|--------------------------------------------|
@@ -151,12 +151,13 @@ frontend images to GitHub's container registry. The tag is the full commit hash.
 ```bash
 just up
 just status
-kubectl port-forward svc/gateway -n exchange 8080:80
+kubectl port-forward svc/frontend -n exchange 8080:80
 just down
 ```
 
 The first command builds everything from an empty kind cluster to monitoring. With the
-port forwarded, drive the gateway as under Compose. `just down` deletes the cluster.
+port forwarded, the UI is at the root and the gateway under `/api`. `just down` deletes the
+cluster.
 
 ### Homelab with k3s
 

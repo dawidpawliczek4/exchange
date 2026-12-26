@@ -3,7 +3,6 @@ kind: Kustomization
 resources:
   - ../../strimzi
   - ../../base
-  - frontend.yaml
   - cloudflared.yaml
 images:
   - name: exchange-gateway
@@ -38,3 +37,10 @@ patches:
         value:
           name: EXCHANGE_API_DOCS_ENABLED
           value: "false"
+  - target:
+      kind: Service
+      name: frontend
+    patch: |-
+      - op: add
+        path: /spec/type
+        value: LoadBalancer

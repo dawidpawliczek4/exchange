@@ -62,14 +62,15 @@ up: cluster images load deploy monitoring
 cluster:
     kind create cluster --name {{cluster}}
 
-# Build both service images
+# Build the service images
 images:
     docker build -f devops/app.Dockerfile -t exchange-gateway:dev .
     docker build -f devops/matching-service.Dockerfile -t exchange-matching:dev .
+    docker build -f devops/frontend.Dockerfile -t exchange-frontend:dev .
 
 # Load the service images into the kind cluster
 load:
-    kind load docker-image exchange-gateway:dev exchange-matching:dev --name {{cluster}}
+    kind load docker-image exchange-gateway:dev exchange-matching:dev exchange-frontend:dev --name {{cluster}}
 
 # Apply an overlay (kind or eks): Strimzi, Kafka, Postgres, gateway, matching
 deploy overlay="kind":
@@ -83,6 +84,7 @@ deploy overlay="kind":
     kubectl rollout status statefulset/postgres -n exchange --timeout=300s
     kubectl rollout status deploy/gateway -n exchange --timeout=300s
     kubectl rollout status statefulset/matching -n exchange --timeout=300s
+    kubectl rollout status deploy/frontend -n exchange --timeout=300s
     {{ if overlay == "eks" { "kubectl wait ingress/exchange -n exchange --for=jsonpath='{.status.loadBalancer.ingress[0].hostname}' --timeout=300s" } else { "" } }}
 
 # Deploy Prometheus + Grafana (dashboard ConfigMap generated from devops/grafana/dashboards/)
