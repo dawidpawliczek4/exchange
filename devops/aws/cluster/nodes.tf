@@ -1,11 +1,11 @@
 data "aws_ssm_parameter" "node_ami" {
-  name = "/aws/service/eks/optimized-ami/${aws_eks_cluster.main.version}/amazon-linux-2023/arm64/standard/recommended/image_id"
+  name = "/aws/service/eks/optimized-ami/${aws_eks_cluster.main.version}/amazon-linux-2023/x86_64/standard/recommended/image_id"
 }
 
 resource "aws_launch_template" "node" {
   name_prefix   = "exchange-node-"
   image_id      = data.aws_ssm_parameter.node_ami.value
-  instance_type = "t4g.small"
+  instance_type = var.node_instance_type
 
   vpc_security_group_ids = [aws_eks_cluster.main.vpc_config[0].cluster_security_group_id]
 
@@ -45,10 +45,10 @@ resource "aws_launch_template" "node" {
 
 resource "aws_autoscaling_group" "node" {
   name                = "exchange-node"
-  min_size            = 4
-  max_size            = 4
-  desired_capacity    = 4
-  vpc_zone_identifier = [aws_subnet.private_a.id, aws_subnet.private_b.id]
+  min_size            = var.node_count
+  max_size            = var.node_count
+  desired_capacity    = var.node_count
+  vpc_zone_identifier = [aws_subnet.private_a.id]
 
   launch_template {
     id      = aws_launch_template.node.id

@@ -135,7 +135,7 @@ matching service with its journal volume, the gateway and the frontend behind ng
 | Overlay   | Images from                 | Traffic enters through           | Secrets                                    |
 |-----------|-----------------------------|----------------------------------|--------------------------------------------|
 | `kind`    | the local Docker build      | a port forward                   | development defaults                       |
-| `eks`     | ECR                         | an AWS load balancer             | development defaults                       |
+| `eks`     | GitHub's container registry | an AWS load balancer             | JWT key from a local file                  |
 | `homelab` | GitHub's container registry | a Cloudflare Tunnel, LAN and VPN | JWT key and tunnel token from a local file |
 
 Every overlay pulls the Strimzi operator at a pinned version. `just deploy` applies the

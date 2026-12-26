@@ -5,20 +5,18 @@ resources:
   - ../../base
   - storageclass.yaml
   - ingress.yaml
-images:
-  - name: exchange-gateway
-    newName: 675006621949.dkr.ecr.eu-central-1.amazonaws.com/exchange/gateway
-    newTag: v1
-  - name: exchange-matching
-    newName: 675006621949.dkr.ecr.eu-central-1.amazonaws.com/exchange/matching
-    newTag: v1
+components:
+  - ../../components/public
+secretGenerator:
+  - name: exchange-secrets
+    namespace: exchange
+    envs:
+      - secrets.env
 patches:
   - target:
-      kind: Deployment
-      name: gateway
+      kind: KafkaNodePool
+      name: dual-role
     patch: |-
-      - op: add
-        path: /spec/template/spec/containers/0/env/-
-        value:
-          name: EXCHANGE_API_DOCS_ENABLED
-          value: "false"
+      - op: replace
+        path: /spec/storage/volumes/0/size
+        value: 20Gi

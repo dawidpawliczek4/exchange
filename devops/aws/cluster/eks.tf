@@ -1,5 +1,6 @@
 resource "aws_eks_cluster" "main" {
   name     = "exchange"
+  version  = var.kubernetes_version
   role_arn = aws_iam_role.cluster.arn
 
   access_config {
