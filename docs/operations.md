@@ -138,10 +138,11 @@ matching service with its journal volume, the gateway and the frontend behind ng
 | `eks`     | GitHub's container registry | Cloudflare and an AWS balancer   | JWT key and DNS token from a local file    |
 | `homelab` | GitHub's container registry | a Cloudflare Tunnel, LAN and VPN | JWT key and tunnel token from a local file |
 
-Every overlay pulls the Strimzi operator at a pinned version. `just deploy` applies the
-kind overlay and takes another overlay's name as its argument. Prometheus and Grafana stay
-outside Kustomize: the monitoring recipe generates the dashboard config map from the same
-dashboard files Compose uses.
+Every overlay pulls the Strimzi operator at a pinned version. The deploy, monitoring and
+status recipes take the environment's name and default to `kind`. Each picks the matching
+`kubectl` context itself, whichever one is active. Prometheus and Grafana stay outside
+Kustomize: the monitoring recipe generates the dashboard config map from the same dashboard
+files Compose uses.
 
 Every push to `main` that passes the tests publishes the gateway, matching, crowd and
 frontend images to GitHub's container registry. The tag is the full commit hash.
@@ -183,7 +184,7 @@ The cluster needs three things before the first deploy:
 
 ```bash
 just deploy homelab
-just monitoring
+just monitoring homelab
 ```
 
 The homelab and EKS overlays share one set of image tags. To release a new version, set
@@ -223,6 +224,15 @@ The account needs four things before the first deploy:
 3. A Cloudflare API token with Zone Read and DNS Edit on that zone.
 4. A `secrets.env` in the EKS overlay, copied from the example file beside it.
 
+```bash
+just aws-up
+just aws-down
+```
+
+The first creates the cluster and deploys everything to it. The second deletes the load
+balancer, the DNS record and the volumes before the cluster. Controllers create those three
+outside Terraform, so destroying the cluster alone leaves them behind and billed.
+
 ## Resetting state
 
 | What                     | How                                                                |
@@ -230,6 +240,7 @@ The account needs four things before the first deploy:
 | everything under Compose | `just compose-reset`                                               |
 | the WAL in local dev     | delete `journal` and `snapshots`, then `just compose-reset`        |
 | the kind cluster         | `just down`                                                        |
+| the EKS environment      | `just aws-down`                                                    |
 
 Sequence numbers restart with an empty journal, while the topics and the account
 projection still hold the old ones. Reset the journal, the topics and the database
