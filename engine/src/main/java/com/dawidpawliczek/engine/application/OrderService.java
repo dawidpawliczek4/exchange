@@ -163,6 +163,7 @@ public final class OrderService {
                                     c.price(),
                                     c.market(),
                                     c.quantity(),
+                                    c.selfTradePrevention(),
                                     job.sourceOffset(),
                                     timestamp);
                         case DepositCommand c ->

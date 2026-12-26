@@ -58,7 +58,7 @@ public final class Engine {
         boolean reserved;
         if (place.side() == Side.BUY) {
             long cost = place.market()
-                    ? orderBook.calculateMarketOrderValue(place.quantity())
+                    ? orderBook.calculateMarketOrderValue(place.quantity(), place.userId(), place.selfTradePrevention())
                     : place.price() * place.quantity();
             reserved = cost >= 0 && ledger.reserveCash(place.userId(), cost, touched);
         } else {
@@ -85,7 +85,7 @@ public final class Engine {
                 order.isMarket(),
                 order.quantity()));
 
-        for (Fact fact : orderBook.submit(order)) {
+        for (Fact fact : orderBook.submit(order, place.selfTradePrevention())) {
             facts.add(fact);
             switch (fact) {
                 case Matched match -> {
@@ -96,9 +96,11 @@ public final class Engine {
                         ledger.releaseCash(order.userId(), (order.price() - match.price()) * match.quantity(), touched);
                     }
                 }
+                case Cancelled maker ->
+                    release(maker.userId(), maker.side(), maker.price(), maker.remainingQuantity(), touched);
                 case Expired expired
-                when expired.side() == Side.SELL ->
-                    ledger.releaseAsset(expired.userId(), expired.remainingQuantity(), touched);
+                when expired.side() == Side.SELL || !order.isMarket() ->
+                    release(expired.userId(), expired.side(), order.price(), expired.remainingQuantity(), touched);
                 default -> {}
             }
         }
@@ -111,11 +113,7 @@ public final class Engine {
             return List.of(new CancelFailed(userId, clientOrderId));
         }
         var touched = new TouchedBalances();
-        if (cancelled.side() == Side.BUY) {
-            ledger.releaseCash(cancelled.userId(), cancelled.price() * cancelled.quantity(), touched);
-        } else {
-            ledger.releaseAsset(cancelled.userId(), cancelled.quantity(), touched);
-        }
+        release(cancelled.userId(), cancelled.side(), cancelled.price(), cancelled.quantity(), touched);
         List<Fact> facts = new ArrayList<>();
         facts.add(new Cancelled(
                 cancelled.id(),
@@ -125,6 +123,14 @@ public final class Engine {
                 cancelled.price(),
                 cancelled.quantity()));
         return withBalances(facts, touched);
+    }
+
+    private void release(long userId, Side side, long price, long quantity, TouchedBalances touched) {
+        if (side == Side.BUY) {
+            ledger.releaseCash(userId, price * quantity, touched);
+        } else {
+            ledger.releaseAsset(userId, quantity, touched);
+        }
     }
 
     private List<Fact> applyDeposit(long userId, long clientDepositId, Asset asset, long quantity) {

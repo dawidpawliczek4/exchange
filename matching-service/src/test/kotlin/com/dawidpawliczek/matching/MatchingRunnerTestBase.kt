@@ -1,6 +1,7 @@
 package com.dawidpawliczek.matching
 
 import com.dawidpawliczek.contracts.Asset
+import com.dawidpawliczek.contracts.SelfTradePrevention
 import com.dawidpawliczek.contracts.Side
 import com.dawidpawliczek.contracts.Topics
 import com.dawidpawliczek.contracts.command.Command
@@ -160,13 +161,13 @@ abstract class MatchingRunnerTestBase {
     protected fun sell(
         price: Long,
         quantity: Long,
-    ) = PlaceOrderCommand(1, nextClientOrderId++, Side.SELL, price, false, quantity)
+    ) = PlaceOrderCommand(1, nextClientOrderId++, Side.SELL, price, false, quantity, SelfTradePrevention.CANCEL_MAKER)
 
     // User 2 is the buyer in every test.
     protected fun buy(
         price: Long,
         quantity: Long,
-    ) = PlaceOrderCommand(2, nextClientOrderId++, Side.BUY, price, false, quantity)
+    ) = PlaceOrderCommand(2, nextClientOrderId++, Side.BUY, price, false, quantity, SelfTradePrevention.CANCEL_MAKER)
 
     // Funds both sides: user 1 gets base to sell, user 2 gets quote to buy with.
     protected fun seeds() =

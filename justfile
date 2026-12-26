@@ -35,18 +35,18 @@ compose-reset:
 checkpoint:
     curl -fsS -X POST localhost:9400/checkpoint
 
-# Register a demo user, fund it and place two crossing orders (needs jq; run `just compose-up` first)
+# Register two demo users, fund them and cross their orders (needs jq; run `just compose-up` first)
 demo:
     #!/usr/bin/env bash
     set -euo pipefail
-    token=$(curl -sX POST localhost:8080/auth/credentials/register \
-      -H 'Content-Type: application/json' \
-      -d "{\"email\":\"demo+$RANDOM@example.com\",\"password\":\"password123\"}" | jq -r .accessToken)
-    curl -sX POST localhost:8080/deposit -H "Authorization: Bearer $token" \
-      -H 'Content-Type: application/json' -d '{"asset":"QUOTE","quantity":1000000}'
-    curl -sX POST localhost:8080/deposit -H "Authorization: Bearer $token" \
-      -H 'Content-Type: application/json' -d '{"asset":"BASE","quantity":1000}'
     for side in BUY SELL; do
+      token=$(curl -sX POST localhost:8080/auth/credentials/register \
+        -H 'Content-Type: application/json' \
+        -d "{\"email\":\"demo+$RANDOM$RANDOM@example.com\",\"password\":\"password123\"}" | jq -r .accessToken)
+      curl -sX POST localhost:8080/deposit -H "Authorization: Bearer $token" \
+        -H 'Content-Type: application/json' -d '{"asset":"QUOTE","quantity":1000000}'
+      curl -sX POST localhost:8080/deposit -H "Authorization: Bearer $token" \
+        -H 'Content-Type: application/json' -d '{"asset":"BASE","quantity":1000}'
       curl -sX POST localhost:8080/order -H "Authorization: Bearer $token" \
         -H 'Content-Type: application/json' \
         -d "{\"side\":\"$side\",\"price\":100,\"market\":false,\"quantity\":5}"

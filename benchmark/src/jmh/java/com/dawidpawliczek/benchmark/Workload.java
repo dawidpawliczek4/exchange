@@ -1,6 +1,7 @@
 package com.dawidpawliczek.benchmark;
 
 import com.dawidpawliczek.contracts.Asset;
+import com.dawidpawliczek.contracts.SelfTradePrevention;
 import com.dawidpawliczek.contracts.Side;
 import com.dawidpawliczek.contracts.command.DepositCommand;
 import com.dawidpawliczek.contracts.command.PlaceOrderCommand;
@@ -39,7 +40,7 @@ public final class Workload {
             long price = mid + (rnd.nextInt(2 * spread + 1) - spread);
             long qty = 1 + rnd.nextInt(10);
             long userId = i % USERS;
-            cmds[i] = new PlaceOrderCommand(userId, i + 1, side, price, false, qty);
+            cmds[i] = new PlaceOrderCommand(userId, i + 1, side, price, false, qty, SelfTradePrevention.CANCEL_MAKER);
         }
         return cmds;
     }

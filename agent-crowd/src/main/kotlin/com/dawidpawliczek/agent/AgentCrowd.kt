@@ -1,6 +1,7 @@
 package com.dawidpawliczek.agent
 
 import com.dawidpawliczek.contracts.Asset
+import com.dawidpawliczek.contracts.SelfTradePrevention
 import com.dawidpawliczek.contracts.Side
 import com.dawidpawliczek.contracts.Topics
 import com.dawidpawliczek.contracts.command.Command
@@ -134,7 +135,7 @@ private class ZeroIntelligenceBot(
         val side = if (random.nextBoolean()) Side.BUY else Side.SELL
         val price = random.nextLong(midPrice - priceBand, midPrice + priceBand + 1)
         val quantity = random.nextLong(1, 11)
-        return PlaceOrderCommand(userId, nextClientOrderId++, side, price, false, quantity)
+        return PlaceOrderCommand(userId, nextClientOrderId++, side, price, false, quantity, SelfTradePrevention.CANCEL_MAKER)
     }
 
     private fun send(

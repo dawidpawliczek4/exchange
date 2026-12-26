@@ -84,19 +84,6 @@ class FeedTranslatorTest {
     }
 
     @Test
-    fun selfTradeFillsTheSameUserTwice() {
-        val translated = FeedTranslator(0, 0).translate(ts, listOf(Matched(0, 7, 1, 1, 7, 2, Side.SELL, 100, 4)))
-
-        assertEquals(
-            listOf(
-                OrderFilled(1, ts, 7, 1, 0, Side.BUY, Liquidity.MAKER, 100, 4),
-                OrderFilled(2, ts, 7, 2, 1, Side.SELL, Liquidity.TAKER, 100, 4),
-            ),
-            translated.account,
-        )
-    }
-
-    @Test
     fun rejectionsMapTheirReason() {
         val translated =
             FeedTranslator(0, 0).translate(

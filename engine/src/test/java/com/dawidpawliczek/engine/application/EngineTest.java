@@ -1,8 +1,11 @@
 package com.dawidpawliczek.engine.application;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.dawidpawliczek.contracts.Asset;
+import com.dawidpawliczek.contracts.SelfTradePrevention;
 import com.dawidpawliczek.contracts.Side;
 import com.dawidpawliczek.engine.fact.Accepted;
 import com.dawidpawliczek.engine.fact.BalanceChanged;
@@ -11,6 +14,7 @@ import com.dawidpawliczek.engine.fact.Cancelled;
 import com.dawidpawliczek.engine.fact.DepositFailed;
 import com.dawidpawliczek.engine.fact.Deposited;
 import com.dawidpawliczek.engine.fact.Expired;
+import com.dawidpawliczek.engine.fact.Fact;
 import com.dawidpawliczek.engine.fact.Matched;
 import com.dawidpawliczek.engine.fact.RejectReason;
 import com.dawidpawliczek.engine.fact.Rejected;
@@ -21,6 +25,9 @@ import com.dawidpawliczek.engine.wire.PlaceRecord;
 import java.util.List;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 
 class EngineTest {
 
@@ -37,7 +44,18 @@ class EngineTest {
 
     private static PlaceRecord place(
             long userId, long clientOrderId, Side side, long price, boolean market, long quantity) {
-        return new PlaceRecord(userId, clientOrderId, side, price, market, quantity, 0, 0);
+        return place(userId, clientOrderId, side, price, market, quantity, SelfTradePrevention.CANCEL_MAKER);
+    }
+
+    private static PlaceRecord place(
+            long userId,
+            long clientOrderId,
+            Side side,
+            long price,
+            boolean market,
+            long quantity,
+            SelfTradePrevention selfTradePrevention) {
+        return new PlaceRecord(userId, clientOrderId, side, price, market, quantity, selfTradePrevention, 0, 0);
     }
 
     private static PlaceRecord buy(long userId, long clientOrderId, long price, long quantity) {
@@ -58,6 +76,26 @@ class EngineTest {
 
     private static DepositRecord deposit(long userId, long clientDepositId, Asset asset, long quantity) {
         return new DepositRecord(userId, clientDepositId, asset, quantity, 0, 0);
+    }
+
+    private static long matchedQuantity(List<Fact> facts) {
+        return facts.stream()
+                .mapToLong(f -> f instanceof Matched m ? m.quantity() : 0)
+                .sum();
+    }
+
+    private static long expiredQuantity(List<Fact> facts) {
+        return facts.stream()
+                .mapToLong(f -> f instanceof Expired e ? e.remainingQuantity() : 0)
+                .sum();
+    }
+
+    private static BalanceChanged balance(List<Fact> facts, long userId, Asset asset) {
+        return facts.stream()
+                .filter(f -> f instanceof BalanceChanged b && b.userId() == userId && b.asset() == asset)
+                .map(BalanceChanged.class::cast)
+                .findFirst()
+                .orElseThrow();
     }
 
     @Nested
@@ -260,19 +298,162 @@ class EngineTest {
                             new BalanceChanged(9, Asset.QUOTE, SEED - 500, 500)),
                     engine.apply(buy(9, 1, 100, 5)));
         }
+    }
+
+    @Nested
+    class SelfTrades {
 
         @Test
-        void selfTradeReportsBothBalancesOfOneUser() {
-            seed(7);
-            engine.apply(sell(7, 1, 100, 5));
+        void cancelMakerSkipsTheOwnOrderAndRestsTheRemainder() {
+            seed(7, 9);
+            engine.apply(sell(9, 1, 100, 2));
+            engine.apply(sell(7, 1, 101, 5));
+            engine.apply(sell(9, 2, 102, 2));
 
             assertEquals(
                     List.of(
-                            new Accepted(1, 7, 2, Side.BUY, 100, false, 5),
-                            new Matched(0, 7, 1, 1, 7, 2, Side.BUY, 100, 5),
-                            new BalanceChanged(7, Asset.QUOTE, SEED, 0),
-                            new BalanceChanged(7, Asset.BASE, SEED, 0)),
-                    engine.apply(buy(7, 2, 100, 5)));
+                            new Accepted(3, 7, 2, Side.BUY, 102, false, 6),
+                            new Matched(0, 9, 1, 3, 7, 2, Side.BUY, 100, 2),
+                            new Cancelled(1, 7, 1, Side.SELL, 101, 5),
+                            new Matched(2, 9, 2, 3, 7, 2, Side.BUY, 102, 2),
+                            new Rested(3, 7, 2, Side.BUY, 102, 2),
+                            new BalanceChanged(7, Asset.QUOTE, SEED - 200 - 204 - 204, 204),
+                            new BalanceChanged(7, Asset.BASE, SEED + 4, 0),
+                            new BalanceChanged(9, Asset.QUOTE, SEED + 200 + 204, 0),
+                            new BalanceChanged(9, Asset.BASE, SEED - 4, 0)),
+                    engine.apply(place(7, 2, Side.BUY, 102, false, 6, SelfTradePrevention.CANCEL_MAKER)));
+        }
+
+        @Test
+        void cancelTakerExpiresTheRemainderAndKeepsTheOwnOrder() {
+            seed(7, 9);
+            engine.apply(sell(9, 1, 100, 2));
+            engine.apply(sell(7, 1, 101, 5));
+            engine.apply(sell(9, 2, 102, 2));
+
+            assertEquals(
+                    List.of(
+                            new Accepted(3, 7, 2, Side.BUY, 102, false, 6),
+                            new Matched(0, 9, 1, 3, 7, 2, Side.BUY, 100, 2),
+                            new Expired(3, 7, 2, Side.BUY, 4),
+                            new BalanceChanged(7, Asset.QUOTE, SEED - 200, 0),
+                            new BalanceChanged(7, Asset.BASE, SEED - 5 + 2, 5),
+                            new BalanceChanged(9, Asset.QUOTE, SEED + 200, 0),
+                            new BalanceChanged(9, Asset.BASE, SEED - 4, 2)),
+                    engine.apply(place(7, 2, Side.BUY, 102, false, 6, SelfTradePrevention.CANCEL_TAKER)));
+            assertTrue(engine.orderBook().isOpen(7, 1));
+            assertFalse(engine.orderBook().isOpen(7, 2));
+        }
+
+        @Test
+        void cancelBothRemovesTheOwnOrderAndExpiresTheRemainder() {
+            seed(7, 9);
+            engine.apply(sell(9, 1, 100, 2));
+            engine.apply(sell(7, 1, 101, 5));
+            engine.apply(sell(9, 2, 102, 2));
+
+            assertEquals(
+                    List.of(
+                            new Accepted(3, 7, 2, Side.BUY, 102, false, 6),
+                            new Matched(0, 9, 1, 3, 7, 2, Side.BUY, 100, 2),
+                            new Cancelled(1, 7, 1, Side.SELL, 101, 5),
+                            new Expired(3, 7, 2, Side.BUY, 4),
+                            new BalanceChanged(7, Asset.QUOTE, SEED - 200, 0),
+                            new BalanceChanged(7, Asset.BASE, SEED + 2, 0),
+                            new BalanceChanged(9, Asset.QUOTE, SEED + 200, 0),
+                            new BalanceChanged(9, Asset.BASE, SEED - 4, 2)),
+                    engine.apply(place(7, 2, Side.BUY, 102, false, 6, SelfTradePrevention.CANCEL_BOTH)));
+            assertFalse(engine.orderBook().isOpen(7, 1));
+            assertFalse(engine.orderBook().isOpen(7, 2));
+        }
+
+        @ParameterizedTest
+        @CsvSource({"CANCEL_MAKER, 4, 404, 0, 0", "CANCEL_TAKER, 2, 204, 505, 4", "CANCEL_BOTH, 2, 204, 0, 4"})
+        void limitSellFollowsTheMode(
+                SelfTradePrevention mode, long sold, long earned, long reservedQuote, long expired) {
+            seed(7, 9);
+            engine.apply(buy(9, 1, 102, 2));
+            engine.apply(buy(7, 1, 101, 5));
+            engine.apply(buy(9, 2, 100, 2));
+
+            var facts = engine.apply(place(7, 2, Side.SELL, 100, false, 6, mode));
+
+            assertEquals(sold, matchedQuantity(facts));
+            assertEquals(expired, expiredQuantity(facts));
+            assertEquals(
+                    new BalanceChanged(7, Asset.QUOTE, SEED - reservedQuote + earned, reservedQuote),
+                    balance(facts, 7, Asset.QUOTE));
+            assertEquals(
+                    new BalanceChanged(7, Asset.BASE, SEED - 6 + expired, 6 - sold - expired),
+                    balance(facts, 7, Asset.BASE));
+        }
+
+        @ParameterizedTest
+        @CsvSource({"CANCEL_MAKER, 4, 404, 0", "CANCEL_TAKER, 2, 200, 5", "CANCEL_BOTH, 2, 200, 0"})
+        void marketBuyReservesOnlyWhatItCanBuyFromOthers(
+                SelfTradePrevention mode, long bought, long paid, long reservedBase) {
+            seed(7, 9);
+            engine.apply(sell(9, 1, 100, 2));
+            engine.apply(sell(7, 1, 101, 5));
+            engine.apply(sell(9, 2, 102, 2));
+
+            var facts = engine.apply(place(7, 2, Side.BUY, 0, true, 6, mode));
+
+            assertEquals(bought, matchedQuantity(facts));
+            assertEquals(6 - bought, expiredQuantity(facts));
+            assertEquals(new BalanceChanged(7, Asset.QUOTE, SEED - paid, 0), balance(facts, 7, Asset.QUOTE));
+            assertEquals(
+                    new BalanceChanged(7, Asset.BASE, SEED - reservedBase + bought, reservedBase),
+                    balance(facts, 7, Asset.BASE));
+        }
+
+        @ParameterizedTest
+        @CsvSource({"CANCEL_MAKER, 4, 404, 0", "CANCEL_TAKER, 2, 204, 505", "CANCEL_BOTH, 2, 204, 0"})
+        void marketSellReleasesWhatItDoesNotSell(SelfTradePrevention mode, long sold, long earned, long reservedQuote) {
+            seed(7, 9);
+            engine.apply(buy(9, 1, 102, 2));
+            engine.apply(buy(7, 1, 101, 5));
+            engine.apply(buy(9, 2, 100, 2));
+
+            var facts = engine.apply(place(7, 2, Side.SELL, 0, true, 6, mode));
+
+            assertEquals(sold, matchedQuantity(facts));
+            assertEquals(6 - sold, expiredQuantity(facts));
+            assertEquals(new BalanceChanged(7, Asset.BASE, SEED - sold, 0), balance(facts, 7, Asset.BASE));
+            assertEquals(
+                    new BalanceChanged(7, Asset.QUOTE, SEED - reservedQuote + earned, reservedQuote),
+                    balance(facts, 7, Asset.QUOTE));
+        }
+
+        @ParameterizedTest
+        @EnumSource(SelfTradePrevention.class)
+        void ownOrderOutOfReachIsLeftAlone(SelfTradePrevention mode) {
+            seed(7, 9);
+            engine.apply(sell(9, 1, 100, 2));
+            engine.apply(sell(7, 1, 101, 5));
+            engine.apply(sell(9, 2, 102, 2));
+
+            var facts = engine.apply(place(7, 2, Side.BUY, 100, false, 6, mode));
+
+            assertEquals(2, matchedQuantity(facts));
+            assertEquals(0, expiredQuantity(facts));
+            assertTrue(engine.orderBook().isOpen(7, 1));
+            assertTrue(engine.orderBook().isOpen(7, 2));
+        }
+
+        @ParameterizedTest
+        @EnumSource(SelfTradePrevention.class)
+        void orderFilledBeforeItsOwnOrderTriggersNothing(SelfTradePrevention mode) {
+            seed(7, 9);
+            engine.apply(sell(9, 1, 100, 2));
+            engine.apply(sell(7, 1, 101, 5));
+            engine.apply(sell(9, 2, 102, 2));
+
+            var facts = engine.apply(place(7, 2, Side.BUY, 102, false, 2, mode));
+
+            assertEquals(2, matchedQuantity(facts));
+            assertEquals(0, expiredQuantity(facts));
+            assertTrue(engine.orderBook().isOpen(7, 1));
         }
     }
 

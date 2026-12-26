@@ -11,12 +11,15 @@ import com.dawidpawliczek.app.command.structures.DepositResponse
 import com.dawidpawliczek.app.command.structures.PlaceOrderRequest
 import com.dawidpawliczek.app.command.structures.PlaceOrderResponse
 import com.dawidpawliczek.contracts.Asset
+import com.dawidpawliczek.contracts.SelfTradePrevention
 import com.dawidpawliczek.contracts.Side
 import com.dawidpawliczek.contracts.command.CancelOrderCommand
 import com.dawidpawliczek.contracts.command.DepositCommand
 import com.dawidpawliczek.contracts.command.PlaceOrderCommand
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.EnumSource
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.verifyNoInteractions
 import org.springframework.beans.factory.annotation.Autowired
@@ -55,7 +58,7 @@ class CommandControllerTest {
             .expectBody(PlaceOrderResponse::class.java)
             .isEqualTo(PlaceOrderResponse(1001))
 
-        verify(publisher).publish(PlaceOrderCommand(42, 1001, Side.BUY, 100, false, 1))
+        verify(publisher).publish(PlaceOrderCommand(42, 1001, Side.BUY, 100, false, 1, SelfTradePrevention.CANCEL_MAKER))
     }
 
     @Test
@@ -74,7 +77,50 @@ class CommandControllerTest {
                 .responseBody!!
 
         assertTrue(response.clientOrderId in 1 until ClientIds.MAX_EXCLUSIVE)
-        verify(publisher).publish(PlaceOrderCommand(42, response.clientOrderId, Side.BUY, 100, false, 1))
+        verify(publisher).publish(PlaceOrderCommand(42, response.clientOrderId, Side.BUY, 100, false, 1, SelfTradePrevention.CANCEL_MAKER))
+    }
+
+    @ParameterizedTest
+    @EnumSource(SelfTradePrevention::class)
+    fun publishesTheRequestedSelfTradePrevention(mode: SelfTradePrevention) {
+        client
+            .post()
+            .uri("/order")
+            .header("Authorization", "Bearer ${tokenFor(42L)}")
+            .body(PlaceOrderRequest(Side.BUY, 100, false, 1, clientOrderId = 1001, selfTradePrevention = mode))
+            .exchange()
+            .expectStatus()
+            .isAccepted()
+
+        verify(publisher).publish(PlaceOrderCommand(42, 1001, Side.BUY, 100, false, 1, mode))
+    }
+
+    @Test
+    fun defaultsToCancellingTheRestingOrderWhenSelfTradePreventionIsAbsent() {
+        client
+            .post()
+            .uri("/order")
+            .header("Authorization", "Bearer ${tokenFor(42L)}")
+            .body(mapOf("side" to "BUY", "price" to 100, "market" to false, "quantity" to 1, "clientOrderId" to 1001))
+            .exchange()
+            .expectStatus()
+            .isAccepted()
+
+        verify(publisher).publish(PlaceOrderCommand(42, 1001, Side.BUY, 100, false, 1, SelfTradePrevention.CANCEL_MAKER))
+    }
+
+    @Test
+    fun rejectsUnknownSelfTradePrevention() {
+        client
+            .post()
+            .uri("/order")
+            .header("Authorization", "Bearer ${tokenFor(42L)}")
+            .body(mapOf("side" to "BUY", "price" to 100, "market" to false, "quantity" to 1, "selfTradePrevention" to "NONE"))
+            .exchange()
+            .expectStatus()
+            .isBadRequest()
+
+        verifyNoInteractions(publisher)
     }
 
     @Test
@@ -102,7 +148,7 @@ class CommandControllerTest {
             .expectStatus()
             .isAccepted()
 
-        verify(publisher).publish(PlaceOrderCommand(42, 1002, Side.SELL, 0, true, 5))
+        verify(publisher).publish(PlaceOrderCommand(42, 1002, Side.SELL, 0, true, 5, SelfTradePrevention.CANCEL_MAKER))
     }
 
     @Test

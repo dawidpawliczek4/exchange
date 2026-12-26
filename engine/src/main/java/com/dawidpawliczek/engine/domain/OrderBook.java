@@ -1,6 +1,8 @@
 package com.dawidpawliczek.engine.domain;
 
+import com.dawidpawliczek.contracts.SelfTradePrevention;
 import com.dawidpawliczek.contracts.Side;
+import com.dawidpawliczek.engine.fact.Cancelled;
 import com.dawidpawliczek.engine.fact.Expired;
 import com.dawidpawliczek.engine.fact.Fact;
 import com.dawidpawliczek.engine.fact.Matched;
@@ -38,13 +40,17 @@ public final class OrderBook {
         return removed;
     }
 
-    public long calculateMarketOrderValue(long quantity) {
+    public long calculateMarketOrderValue(long quantity, long userId, SelfTradePrevention selfTradePrevention) {
         long cost = 0;
         long remaining = quantity;
         for (var level : asks.entrySet()) {
             long price = level.getKey();
             for (Order resting : level.getValue()) {
                 if (remaining <= 0) return cost;
+                if (resting.userId() == userId) {
+                    if (selfTradePrevention == SelfTradePrevention.CANCEL_MAKER) continue;
+                    return cost;
+                }
                 long fill = Math.min(remaining, resting.quantity());
                 try {
                     cost = Math.addExact(cost, Math.multiplyExact(fill, price));
@@ -57,7 +63,7 @@ public final class OrderBook {
         return cost;
     }
 
-    public List<Fact> submit(Order incoming) {
+    public List<Fact> submit(Order incoming, SelfTradePrevention selfTradePrevention) {
 
         List<Fact> facts = new ArrayList<>();
 
@@ -68,7 +74,26 @@ public final class OrderBook {
             var bestQueue = opposite.firstEntry();
             Order maker = bestQueue.getValue().peekFirst();
 
-            if (isMatch(incoming, maker)) {
+            if (!isMatch(incoming, maker)) {
+                break;
+            } else if (maker.userId() == incoming.userId()) {
+                if (selfTradePrevention == SelfTradePrevention.CANCEL_MAKER
+                        || selfTradePrevention == SelfTradePrevention.CANCEL_BOTH) {
+                    cancel(maker.userId(), maker.clientOrderId());
+                    facts.add(new Cancelled(
+                            maker.id(),
+                            maker.userId(),
+                            maker.clientOrderId(),
+                            maker.side(),
+                            maker.price(),
+                            maker.quantity()));
+                }
+                if (selfTradePrevention == SelfTradePrevention.CANCEL_TAKER
+                        || selfTradePrevention == SelfTradePrevention.CANCEL_BOTH) {
+                    facts.add(expired(incoming));
+                    return facts;
+                }
+            } else {
                 long restingPrice = bestQueue.getKey();
 
                 long filled = Math.min(incoming.quantity(), maker.quantity());
@@ -91,8 +116,6 @@ public final class OrderBook {
                     open.remove(new OpenKey(maker.userId(), maker.clientOrderId()));
                 }
                 if (bestQueue.getValue().isEmpty()) opposite.remove(restingPrice);
-            } else {
-                break;
             }
         }
 
@@ -108,11 +131,14 @@ public final class OrderBook {
                     incoming.price(),
                     incoming.quantity()));
         } else if (incoming.quantity() > 0) {
-            facts.add(new Expired(
-                    incoming.id(), incoming.userId(), incoming.clientOrderId(), incoming.side(), incoming.quantity()));
+            facts.add(expired(incoming));
         }
 
         return facts;
+    }
+
+    private static Expired expired(Order order) {
+        return new Expired(order.id(), order.userId(), order.clientOrderId(), order.side(), order.quantity());
     }
 
     private boolean isMatch(Order incoming, Order best) {

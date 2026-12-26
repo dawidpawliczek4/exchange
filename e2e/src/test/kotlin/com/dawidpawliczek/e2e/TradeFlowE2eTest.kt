@@ -111,8 +111,10 @@ class TradeFlowE2eTest {
         MatchingRunner(kafka.bootstrapServers, dir).use { runner ->
             runner.start()
 
-            val tokens = register()
-            seedFunds(tokens.accessToken)
+            val seller = register("seller@test.com").accessToken
+            val buyer = register("buyer@test.com").accessToken
+            seedFunds(seller)
+            seedFunds(buyer)
             val messages = LinkedBlockingQueue<String>()
             val session =
                 StandardWebSocketClient()
@@ -123,8 +125,8 @@ class TradeFlowE2eTest {
                 ContainerTestUtils.waitForAssignment(container, 1)
             }
 
-            postOrder(tokens.accessToken, "SELL", 100, 5)
-            postOrder(tokens.accessToken, "BUY", 100, 5)
+            postOrder(seller, "SELL", 100, 5)
+            postOrder(buyer, "BUY", 100, 5)
 
             val added = nextFrame(messages, "orderAdded")
             assertEquals(setOf("type", "seq", "timestamp", "orderId", "side", "price", "quantity"), keys(added))
@@ -153,21 +155,21 @@ class TradeFlowE2eTest {
             assertEquals(500L, candle.quoteVolume)
             assertEquals(1L, candle.tradeCount)
 
-            val orders =
-                awaitAccount(tokens.accessToken, "/account/orders") { orders ->
-                    orders.size() == 2 && orders.all { it.get("status").asString() == "FILLED" }
-                }
-            assertEquals(listOf(1L, 0L), orders.toList().map { it.get("orderId").asLong() })
-            assertEquals(
-                listOf("TAKER", "MAKER"),
-                orders.toList().map {
-                    it
+            for ((token, orderId, liquidity) in listOf(Triple(seller, 0L, "MAKER"), Triple(buyer, 1L, "TAKER"))) {
+                val order =
+                    awaitAccount(token, "/account/orders") { orders ->
+                        orders.size() == 1 && orders.single().get("status").asString() == "FILLED"
+                    }.single()
+                assertEquals(orderId, order.get("orderId").asLong())
+                assertEquals(
+                    liquidity,
+                    order
                         .get("fills")
                         .single()
                         .get("liquidity")
-                        .asString()
-                },
-            )
+                        .asString(),
+                )
+            }
 
             awaitBook(OrderBookL2snapshot(seq = 2, bids = emptyList(), asks = emptyList()))
 
@@ -245,6 +247,43 @@ class TradeFlowE2eTest {
     }
 
     @Test
+    fun neverTradesAUserWithThemselves() {
+        MatchingRunner(kafka.bootstrapServers, dir).use { runner ->
+            runner.start()
+
+            val token = register().accessToken
+            seedFunds(token)
+
+            postOrder(token, "SELL", 100, 5)
+            postOrder(token, "BUY", 100, 3, "CANCEL_TAKER")
+            postOrder(token, "BUY", 100, 3, "CANCEL_BOTH")
+            postOrder(token, "SELL", 100, 5)
+            postOrder(token, "BUY", 100, 3)
+
+            val orders =
+                awaitAccount(token, "/account/orders") { orders ->
+                    orders.toList().map { it.get("status").asString() } ==
+                        listOf("OPEN", "CANCELLED", "EXPIRED", "EXPIRED", "CANCELLED")
+                }
+            assertTrue(orders.all { it.get("fills").isEmpty }, "a self-trade was filled: $orders")
+
+            val balances =
+                awaitAccount(token, "/account/balances") {
+                    it
+                        .get("balances")
+                        .get("QUOTE")
+                        .get("reserved")
+                        .asLong() == 300L
+                }.get("balances")
+            assertEquals(999_700L, balances.get("QUOTE").get("available").asLong())
+            assertEquals(1_000_000L, balances.get("BASE").get("available").asLong())
+            assertEquals(0L, balances.get("BASE").get("reserved").asLong())
+
+            awaitBook(OrderBookL2snapshot(seq = 5, bids = listOf(PriceLevel(100, 3)), asks = emptyList()))
+        }
+    }
+
+    @Test
     fun retriesAFailedTapeBatchUntilItIsStored() {
         val failures = AtomicInteger(12)
         doAnswer { invocation ->
@@ -258,8 +297,10 @@ class TradeFlowE2eTest {
         MatchingRunner(kafka.bootstrapServers, dir).use { runner ->
             runner.start()
 
-            val tokens = register()
-            seedFunds(tokens.accessToken)
+            val seller = register("seller@test.com").accessToken
+            val buyer = register("buyer@test.com").accessToken
+            seedFunds(seller)
+            seedFunds(buyer)
             val messages = LinkedBlockingQueue<String>()
             val session =
                 StandardWebSocketClient()
@@ -270,8 +311,8 @@ class TradeFlowE2eTest {
                 ContainerTestUtils.waitForAssignment(container, 1)
             }
 
-            postOrder(tokens.accessToken, "SELL", 250, 5)
-            postOrder(tokens.accessToken, "BUY", 250, 5)
+            postOrder(seller, "SELL", 250, 5)
+            postOrder(buyer, "BUY", 250, 5)
 
             val timestamp = nextFrame(messages, "trade").get("timestamp").asLong()
             val candle = awaitCandle(timestamp) { it.high == 250L }
@@ -286,12 +327,12 @@ class TradeFlowE2eTest {
 
     private fun keys(frame: JsonNode): Set<String> = frame.properties().map { it.key }.toSet()
 
-    private fun register(): AuthTokens =
+    private fun register(email: String = "trader@test.com"): AuthTokens =
         client
             .post()
             .uri("/auth/credentials/register")
             .contentType(MediaType.APPLICATION_JSON)
-            .body(mapOf("email" to "trader@test.com", "password" to "Test123!@"))
+            .body(mapOf("email" to email, "password" to "Test123!@"))
             .exchange()
             .expectStatus()
             .isOk()
@@ -399,14 +440,22 @@ class TradeFlowE2eTest {
         side: String,
         price: Long,
         quantity: Long,
+        selfTradePrevention: String = "CANCEL_MAKER",
     ): Long =
         client
             .post()
             .uri("/order")
             .header("Authorization", "Bearer $token")
             .contentType(MediaType.APPLICATION_JSON)
-            .body(mapOf("side" to side, "price" to price, "market" to false, "quantity" to quantity))
-            .exchange()
+            .body(
+                mapOf(
+                    "side" to side,
+                    "price" to price,
+                    "market" to false,
+                    "quantity" to quantity,
+                    "selfTradePrevention" to selfTradePrevention,
+                ),
+            ).exchange()
             .expectStatus()
             .isAccepted()
             .expectBody(PlaceOrderResponse::class.java)

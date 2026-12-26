@@ -25,7 +25,15 @@ class CommandService(
             throw IllegalArgumentException("Invalid request")
         }
         publisher.publish(
-            PlaceOrderCommand(userId, clientOrderId, request.side, request.price, request.market, request.quantity),
+            PlaceOrderCommand(
+                userId,
+                clientOrderId,
+                request.side,
+                request.price,
+                request.market,
+                request.quantity,
+                request.selfTradePrevention,
+            ),
         )
         return PlaceOrderResponse(clientOrderId)
     }

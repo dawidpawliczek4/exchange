@@ -1,6 +1,7 @@
 package com.dawidpawliczek.engine.application;
 
 import com.dawidpawliczek.contracts.Asset;
+import com.dawidpawliczek.contracts.SelfTradePrevention;
 import com.dawidpawliczek.contracts.Side;
 import com.dawidpawliczek.contracts.command.Command;
 import com.dawidpawliczek.contracts.command.DepositCommand;
@@ -29,10 +30,12 @@ final class OrderServiceFixtures {
     }
 
     static PlaceOrderCommand sell(long userId, long clientOrderId, long price, long quantity) {
-        return new PlaceOrderCommand(userId, clientOrderId, Side.SELL, price, false, quantity);
+        return new PlaceOrderCommand(
+                userId, clientOrderId, Side.SELL, price, false, quantity, SelfTradePrevention.CANCEL_MAKER);
     }
 
     static PlaceOrderCommand buy(long userId, long clientOrderId, long price, long quantity) {
-        return new PlaceOrderCommand(userId, clientOrderId, Side.BUY, price, false, quantity);
+        return new PlaceOrderCommand(
+                userId, clientOrderId, Side.BUY, price, false, quantity, SelfTradePrevention.CANCEL_MAKER);
     }
 }

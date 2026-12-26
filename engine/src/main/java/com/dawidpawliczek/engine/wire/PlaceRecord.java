@@ -1,5 +1,6 @@
 package com.dawidpawliczek.engine.wire;
 
+import com.dawidpawliczek.contracts.SelfTradePrevention;
 import com.dawidpawliczek.contracts.Side;
 
 public record PlaceRecord(
@@ -9,6 +10,7 @@ public record PlaceRecord(
         long price,
         boolean market,
         long quantity,
+        SelfTradePrevention selfTradePrevention,
         long sourceOffset,
         long timestamp)
         implements WalRecord {}

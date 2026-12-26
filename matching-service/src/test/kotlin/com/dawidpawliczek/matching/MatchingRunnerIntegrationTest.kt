@@ -2,6 +2,7 @@ package com.dawidpawliczek.matching
 
 import com.dawidpawliczek.contracts.Asset
 import com.dawidpawliczek.contracts.Liquidity
+import com.dawidpawliczek.contracts.SelfTradePrevention
 import com.dawidpawliczek.contracts.Side
 import com.dawidpawliczek.contracts.command.DepositCommand
 import com.dawidpawliczek.contracts.command.PlaceOrderCommand
@@ -116,7 +117,10 @@ class MatchingRunnerIntegrationTest : MatchingRunnerTestBase() {
     fun acceptedOrderReachesAccountTopicKeyedByUser() {
         // given: user 1 deposits base and places a sell with client order id 77
         createTopics()
-        produceCommands(DepositCommand(1, 1, Asset.BASE, 10), PlaceOrderCommand(1, 77, Side.SELL, 100, false, 5))
+        produceCommands(
+            DepositCommand(1, 1, Asset.BASE, 10),
+            PlaceOrderCommand(1, 77, Side.SELL, 100, false, 5, SelfTradePrevention.CANCEL_MAKER),
+        )
 
         // when: the service processes both
         withRunner { awaitCommitted(2) }

@@ -1,9 +1,11 @@
 package com.dawidpawliczek.engine.application;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.dawidpawliczek.contracts.Asset;
+import com.dawidpawliczek.contracts.SelfTradePrevention;
 import com.dawidpawliczek.contracts.Side;
 import com.dawidpawliczek.engine.fact.BalanceChanged;
 import com.dawidpawliczek.engine.fact.Cancelled;
@@ -71,6 +73,7 @@ class EngineConservationTest {
                     balances.put(new Account(b.userId(), b.asset()), new Balance(b.available(), b.reserved()));
                 case Rested r -> book.put(r.orderId(), new RestingOrder(r));
                 case Matched m -> {
+                    assertNotEquals(m.makerUserId(), m.takerUserId(), "self-trade " + m);
                     var maker = book.get(m.makerOrderId());
                     maker.remaining -= m.quantity();
                     if (maker.remaining == 0) book.remove(m.makerOrderId());
@@ -105,7 +108,8 @@ class EngineConservationTest {
     }
 
     @Property
-    void fundsAreConservedAndReservationsMatchTheBook(@ForAll("commands") List<WalRecord> commands) {
+    void fundsAreConservedReservationsMatchTheBookAndNobodyTradesWithThemselves(
+            @ForAll("commands") List<WalRecord> commands) {
         var engine = new Engine();
         var model = new Model();
 
@@ -128,16 +132,17 @@ class EngineConservationTest {
         Arbitrary<Long> user = Arbitraries.longs().between(1, USERS);
         Arbitrary<Long> clientOrderId = Arbitraries.longs().between(1, CLIENT_ORDER_IDS);
         Arbitrary<Side> side = Arbitraries.of(Side.class);
+        Arbitrary<SelfTradePrevention> mode = Arbitraries.of(SelfTradePrevention.class);
         Arbitrary<Long> price = Arbitraries.longs().between(95, 105);
         Arbitrary<Long> quantity = Arbitraries.longs().between(1, 10);
 
         Arbitrary<WalRecord> deposit = Combinators.combine(
                         user, Arbitraries.of(Asset.class), Arbitraries.longs().between(1, 2_000))
                 .as((u, asset, amount) -> new DepositRecord(u, 1, asset, amount, 0, 0));
-        Arbitrary<WalRecord> limit = Combinators.combine(user, clientOrderId, side, price, quantity)
-                .as((u, id, s, p, q) -> new PlaceRecord(u, id, s, p, false, q, 0, 0));
-        Arbitrary<WalRecord> market = Combinators.combine(user, clientOrderId, side, quantity)
-                .as((u, id, s, q) -> new PlaceRecord(u, id, s, 0, true, q, 0, 0));
+        Arbitrary<WalRecord> limit = Combinators.combine(user, clientOrderId, side, price, quantity, mode)
+                .as((u, id, s, p, q, m) -> new PlaceRecord(u, id, s, p, false, q, m, 0, 0));
+        Arbitrary<WalRecord> market = Combinators.combine(user, clientOrderId, side, quantity, mode)
+                .as((u, id, s, q, m) -> new PlaceRecord(u, id, s, 0, true, q, m, 0, 0));
         Arbitrary<WalRecord> cancel =
                 Combinators.combine(user, clientOrderId).as((u, id) -> new CancelRecord(id, u, 0, 0));
 

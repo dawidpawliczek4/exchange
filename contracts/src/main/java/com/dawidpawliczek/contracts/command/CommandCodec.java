@@ -1,6 +1,7 @@
 package com.dawidpawliczek.contracts.command;
 
 import com.dawidpawliczek.contracts.Asset;
+import com.dawidpawliczek.contracts.SelfTradePrevention;
 import com.dawidpawliczek.contracts.Side;
 import java.nio.ByteBuffer;
 
@@ -8,10 +9,10 @@ public final class CommandCodec {
 
     private CommandCodec() {}
 
-    // place  (type 0, 35B): [1B type][8B userId][8B clientOrderId][1B side][8B price][1B market][8B qty]
+    // place  (type 0, 36B): [1B type][8B userId][8B clientOrderId][1B side][8B price][1B market][8B qty][1B stp]
     // cancel (type 1, 17B): [1B type][8B userId][8B clientOrderId]
     // deposit (type 2, 26B) : [1B type][8B userId][8B clientDepositId][1B asset][8B quantity]
-    private static final int PLACE_SIZE = 1 + 8 + 8 + 1 + 8 + 1 + 8;
+    private static final int PLACE_SIZE = 1 + 8 + 8 + 1 + 8 + 1 + 8 + 1;
     private static final int CANCEL_SIZE = 1 + 8 + 8;
     private static final int DEPOSIT_SIZE = 1 + 8 + 8 + 1 + 8;
     private static final byte TYPE_PLACE = 0;
@@ -29,6 +30,7 @@ public final class CommandCodec {
                 b.putLong(cmd.price());
                 b.put((byte) (cmd.market() ? 1 : 0));
                 b.putLong(cmd.quantity());
+                b.put(cmd.selfTradePrevention().code());
                 yield b.array();
             }
             case CancelOrderCommand cmd -> {
@@ -61,7 +63,8 @@ public final class CommandCodec {
                 long price = b.getLong();
                 boolean market = b.get() == 1;
                 long quantity = b.getLong();
-                return new PlaceOrderCommand(userId, clientOrderId, side, price, market, quantity);
+                var selfTradePrevention = SelfTradePrevention.ofCode(b.get());
+                return new PlaceOrderCommand(userId, clientOrderId, side, price, market, quantity, selfTradePrevention);
             }
             case TYPE_CANCEL -> {
                 long userId = b.getLong();

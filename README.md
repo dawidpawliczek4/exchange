@@ -48,23 +48,20 @@ Then drive it — or run `just demo` for the whole flow in one command (needs `j
 # Watch trades over WebSocket
 websocat ws://localhost:8080/marketdata/events/stream
 
-# Register a user → { "accessToken": "...", "refreshToken": "..." }
-TOKEN=$(curl -sX POST localhost:8080/auth/credentials/register \
-  -H 'Content-Type: application/json' \
-  -d '{"email":"trader@example.com","password":"password123"}' | jq -r .accessToken)
-
-# Fund that user with both assets
-for asset in QUOTE BASE; do
-  curl -X POST localhost:8080/deposit -H "Authorization: Bearer $TOKEN" \
-    -H 'Content-Type: application/json' -d "{\"asset\":\"$asset\",\"quantity\":1000000}"
+# Register two users, fund both and cross their orders; a user never trades with themselves
+for side in BUY SELL; do
+  TOKEN=$(curl -sX POST localhost:8080/auth/credentials/register \
+    -H 'Content-Type: application/json' \
+    -d "{\"email\":\"$side@example.com\",\"password\":\"password123\"}" | jq -r .accessToken)
+  for asset in QUOTE BASE; do
+    curl -X POST localhost:8080/deposit -H "Authorization: Bearer $TOKEN" \
+      -H 'Content-Type: application/json' -d "{\"asset\":\"$asset\",\"quantity\":1000000}"
+  done
+  curl -X POST localhost:8080/order -H "Authorization: Bearer $TOKEN" \
+    -H 'Content-Type: application/json' \
+    -d "{\"side\":\"$side\",\"price\":100,\"market\":false,\"quantity\":5}"
 done
 
-# POST two crossing orders as that user (self-trade; register a second user for real maker/taker)
-curl -X POST localhost:8080/order -H "Authorization: Bearer $TOKEN" \
-  -H 'Content-Type: application/json' -d '{"side":"BUY","price":100,"market":false,"quantity":5}'
-curl -X POST localhost:8080/order -H "Authorization: Bearer $TOKEN" \
-  -H 'Content-Type: application/json' -d '{"side":"SELL","price":100,"market":false,"quantity":5}'
-  
 # → the trade shows up in the websocat
 
 # Shut down

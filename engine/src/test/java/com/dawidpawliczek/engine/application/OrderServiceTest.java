@@ -9,10 +9,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.dawidpawliczek.contracts.Asset;
+import com.dawidpawliczek.contracts.SelfTradePrevention;
 import com.dawidpawliczek.contracts.Side;
 import com.dawidpawliczek.contracts.command.CancelOrderCommand;
 import com.dawidpawliczek.contracts.command.Command;
 import com.dawidpawliczek.contracts.command.DepositCommand;
+import com.dawidpawliczek.contracts.command.PlaceOrderCommand;
 import com.dawidpawliczek.engine.fact.Accepted;
 import com.dawidpawliczek.engine.fact.BalanceChanged;
 import com.dawidpawliczek.engine.fact.CancelFailed;
@@ -31,6 +33,8 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 class OrderServiceTest {
 
@@ -310,6 +314,25 @@ class OrderServiceTest {
             assertEquals(serviceA.lastSourceOffset(), serviceB.lastSourceOffset());
             serviceA.close();
             serviceB.close();
+        }
+
+        @ParameterizedTest
+        @EnumSource(SelfTradePrevention.class)
+        void replayKeepsTheSelfTradePreventionOfEachOrder(SelfTradePrevention mode) throws InterruptedException {
+            var log = new RecordingCommandLog();
+            var original = new RecordingOutput();
+            var writer = new OrderService(log, original, new NoSnapshotStore(), () -> 42);
+            seed(writer, 0, 7, 9);
+            submit(writer, sell(7, 1, 100, 5), 10);
+            submit(writer, sell(9, 1, 101, 5), 11);
+            submit(writer, new PlaceOrderCommand(7, 2, Side.BUY, 101, false, 8, mode), 12);
+            writer.close();
+
+            var output = new RecordingOutput();
+            var recovered = new OrderService(log, output, new NoSnapshotStore(), () -> 43);
+            recovered.close();
+
+            assertEquals(original.drainEmitted(), output.drainEmitted());
         }
 
         @Test

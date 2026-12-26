@@ -1,6 +1,7 @@
 package com.dawidpawliczek.matching
 
 import com.dawidpawliczek.contracts.Asset
+import com.dawidpawliczek.contracts.SelfTradePrevention
 import com.dawidpawliczek.contracts.Side
 import com.dawidpawliczek.contracts.command.Command
 import com.dawidpawliczek.contracts.command.DepositCommand
@@ -63,8 +64,8 @@ class CheckpointOnFilesTest {
         ) +
             (1L..14L).flatMap {
                 listOf(
-                    PlaceOrderCommand(1, it, Side.SELL, 100 + it, false, 5),
-                    PlaceOrderCommand(2, it, Side.BUY, if (it % 3 == 0L) 100 + it else 90 + it, false, 3),
+                    PlaceOrderCommand(1, it, Side.SELL, 100 + it, false, 5, SelfTradePrevention.CANCEL_MAKER),
+                    PlaceOrderCommand(2, it, Side.BUY, if (it % 3 == 0L) 100 + it else 90 + it, false, 3, SelfTradePrevention.CANCEL_MAKER),
                 )
             }
 

@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.dawidpawliczek.contracts.Asset;
+import com.dawidpawliczek.contracts.SelfTradePrevention;
 import com.dawidpawliczek.contracts.Side;
 import org.junit.jupiter.api.Test;
 
@@ -15,10 +16,14 @@ class WalCodecTest {
 
     @Test
     void placeRoundTrip() {
-        var encoded = WalCodec.encodePlace(42, 1001, Side.BUY, 100, false, 5, 7_000_000_123L, TS);
-        assertEquals(51, encoded.length);
+        var encoded = WalCodec.encodePlace(
+                42, 1001, Side.BUY, 100, false, 5, SelfTradePrevention.CANCEL_TAKER, 7_000_000_123L, TS);
+        assertEquals(52, encoded.length);
 
-        assertEquals(new PlaceRecord(42, 1001, Side.BUY, 100, false, 5, 7_000_000_123L, TS), WalCodec.decode(encoded));
+        assertEquals(
+                new PlaceRecord(
+                        42, 1001, Side.BUY, 100, false, 5, SelfTradePrevention.CANCEL_TAKER, 7_000_000_123L, TS),
+                WalCodec.decode(encoded));
     }
 
     @Test
@@ -50,8 +55,10 @@ class WalCodecTest {
     @Test
     void recordEncodesLikeItsKindSpecificEncoder() {
         assertArrayEquals(
-                WalCodec.encodePlace(42, 1001, Side.BUY, 100, true, 5, 7_000_000_123L, TS),
-                WalCodec.encode(new PlaceRecord(42, 1001, Side.BUY, 100, true, 5, 7_000_000_123L, TS)));
+                WalCodec.encodePlace(
+                        42, 1001, Side.BUY, 100, true, 5, SelfTradePrevention.CANCEL_BOTH, 7_000_000_123L, TS),
+                WalCodec.encode(new PlaceRecord(
+                        42, 1001, Side.BUY, 100, true, 5, SelfTradePrevention.CANCEL_BOTH, 7_000_000_123L, TS)));
         assertArrayEquals(
                 WalCodec.encodeCancel(99, 1, 7_000_000_123L, TS),
                 WalCodec.encode(new CancelRecord(99, 1, 7_000_000_123L, TS)));

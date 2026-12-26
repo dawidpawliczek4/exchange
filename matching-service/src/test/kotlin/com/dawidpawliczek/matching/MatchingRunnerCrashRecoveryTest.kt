@@ -1,5 +1,6 @@
 package com.dawidpawliczek.matching
 
+import com.dawidpawliczek.contracts.SelfTradePrevention
 import com.dawidpawliczek.contracts.Side
 import com.dawidpawliczek.contracts.command.Command
 import com.dawidpawliczek.contracts.command.PlaceOrderCommand
@@ -120,7 +121,7 @@ class MatchingRunnerCrashRecoveryTest : MatchingRunnerTestBase() {
 
         // when: a second cross and an order from unfunded user 3 are journaled at offsets 4..6
         // and the service dies before publishing their events
-        val broke = PlaceOrderCommand(3, 1, Side.BUY, 100, false, 1)
+        val broke = PlaceOrderCommand(3, 1, Side.BUY, 100, false, 1, SelfTradePrevention.CANCEL_MAKER)
         val lost = crashBeforeEventPublish(sell(101, 5), buy(101, 5), broke)
         assertEquals(2, lost.market.size)
         assertEquals(10, lost.account.size)

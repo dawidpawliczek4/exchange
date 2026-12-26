@@ -266,19 +266,6 @@ class AccountControllerTest {
         }
 
         @Test
-        fun `give a self trade one fill on each order`() {
-            project(
-                OrderAccepted(1, at, alice, 101, 9, Side.SELL, 100, false, 5),
-                OrderAccepted(2, at, alice, 102, 10, Side.BUY, 100, false, 5),
-                OrderFilled(3, at, alice, 101, 9, Side.SELL, Liquidity.MAKER, 100, 5),
-                OrderFilled(4, at, alice, 102, 10, Side.BUY, Liquidity.TAKER, 100, 5),
-            )
-
-            assertEquals(listOf(Liquidity.MAKER), order(alice, 9).fills.map { it.liquidity })
-            assertEquals(listOf(Liquidity.TAKER), order(alice, 10).fills.map { it.liquidity })
-        }
-
-        @Test
         fun `leave an order untouched when its cancel is rejected`() {
             project(
                 OrderAccepted(1, at, alice, 101, 9, Side.BUY, 100, false, 10),

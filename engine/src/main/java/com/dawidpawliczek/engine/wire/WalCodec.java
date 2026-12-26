@@ -1,6 +1,7 @@
 package com.dawidpawliczek.engine.wire;
 
 import com.dawidpawliczek.contracts.Asset;
+import com.dawidpawliczek.contracts.SelfTradePrevention;
 import com.dawidpawliczek.contracts.Side;
 import java.nio.ByteBuffer;
 
@@ -9,15 +10,15 @@ public final class WalCodec {
     private WalCodec() {}
 
     // cancel  (tag 0, 33B): [1B tag][8B sourceOffset][8B timestamp][8B clientOrderId][8B userId]
-    // place   (tag 1, 51B): [1B tag][8B sourceOffset][8B timestamp][8B userId][8B clientOrderId][1B side][8B price][1B
-    // market][8B quantity]
+    // place   (tag 1, 52B): [1B tag][8B sourceOffset][8B timestamp][8B userId][8B clientOrderId][1B side][8B price][1B
+    // market][8B quantity][1B stp]
     // deposit (tag 2, 42B): [1B tag][8B sourceOffset][8B timestamp][8B userId][8B clientDepositId][1B asset][8B
     // quantity]
     private static final byte TAG_CANCEL = 0;
     private static final byte TAG_PLACE = 1;
     private static final byte TAG_DEPOSIT = 2;
     private static final int CANCEL_SIZE = 1 + 8 + 8 + 8 + 8;
-    private static final int PLACE_SIZE = 1 + 8 + 8 + 8 + 8 + 1 + 8 + 1 + 8;
+    private static final int PLACE_SIZE = 1 + 8 + 8 + 8 + 8 + 1 + 8 + 1 + 8 + 1;
     private static final int DEPOSIT_SIZE = 1 + 8 + 8 + 8 + 8 + 1 + 8;
 
     public static byte[] encode(WalRecord record) {
@@ -30,6 +31,7 @@ public final class WalCodec {
                         r.price(),
                         r.market(),
                         r.quantity(),
+                        r.selfTradePrevention(),
                         r.sourceOffset(),
                         r.timestamp());
             case CancelRecord r -> encodeCancel(r.clientOrderId(), r.userId(), r.sourceOffset(), r.timestamp());
@@ -46,6 +48,7 @@ public final class WalCodec {
             long price,
             boolean market,
             long quantity,
+            SelfTradePrevention selfTradePrevention,
             long sourceOffset,
             long timestamp) {
         ByteBuffer b = ByteBuffer.allocate(PLACE_SIZE);
@@ -58,6 +61,7 @@ public final class WalCodec {
         b.putLong(price);
         b.put((byte) (market ? 1 : 0));
         b.putLong(quantity);
+        b.put(selfTradePrevention.code());
         return b.array();
     }
 
@@ -100,7 +104,17 @@ public final class WalCodec {
                 long price = b.getLong();
                 boolean market = b.get() == 1;
                 long quantity = b.getLong();
-                yield new PlaceRecord(userId, clientOrderId, side, price, market, quantity, sourceOffset, timestamp);
+                var selfTradePrevention = SelfTradePrevention.ofCode(b.get());
+                yield new PlaceRecord(
+                        userId,
+                        clientOrderId,
+                        side,
+                        price,
+                        market,
+                        quantity,
+                        selfTradePrevention,
+                        sourceOffset,
+                        timestamp);
             }
             case TAG_CANCEL -> {
                 long clientOrderId = b.getLong();
