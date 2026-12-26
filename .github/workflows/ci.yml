@@ -40,8 +40,39 @@ jobs:
       - name: Build with Gradle
         run: ./gradlew build
 
+  infrastructure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Render the overlays
+        run: |
+          for overlay in devops/k8s/overlays/*/; do
+            if [ -f "$overlay/secrets.env.example" ]; then
+              cp "$overlay/secrets.env.example" "$overlay/secrets.env"
+            fi
+            kubectl kustomize "$overlay" > /dev/null
+          done
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: 1.15.8
+
+      - name: Validate Terraform
+        run: |
+          terraform fmt -check -recursive devops/aws
+          for stack in devops/aws/*/; do
+            terraform -chdir="$stack" init -backend=false -input=false
+            terraform -chdir="$stack" validate
+          done
+
   publish:
-    needs: build
+    needs: [build, infrastructure]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
