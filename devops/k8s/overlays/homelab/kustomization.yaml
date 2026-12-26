@@ -14,7 +14,7 @@ images:
     newTag: abff97f59e2e81b24f9c295e33ae423fc7ec1bfc
   - name: exchange-frontend
     newName: ghcr.io/dawidpawliczek4/exchange-frontend
-    newTag: 6217a818a0922c03c7bb9e61640f05015c63a2f0
+    newTag: 34807b4957db44e87d04cf758ec3254ab3630e05
 secretGenerator:
   - name: exchange-secrets
     namespace: exchange
