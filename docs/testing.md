@@ -42,9 +42,10 @@ check therefore also checks what the engine publishes.
 
 One property test drives the same core with random sequences of deposits, limit and
 market orders and cancels. It builds a model from the published facts alone and checks
-three things after every command. Per asset, available plus reserved over all users equals
+four things after every command. Per asset, available plus reserved over all users equals
 the accepted deposits. No balance is negative. Each user's reserved funds equal what that
-user's resting orders hold. A failing sequence is shrunk to a minimal one.
+user's resting orders hold. No match has the same user on both sides, whatever
+self-trade prevention mode the orders carry. A failing sequence is shrunk to a minimal one.
 
 The book, ledger and engine tests group their tests in nested classes named after the
 command under test. The engine's groups follow the path a command takes through the

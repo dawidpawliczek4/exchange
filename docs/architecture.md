@@ -26,7 +26,7 @@ the services adapt it to Kafka and HTTP.
 | `:engine`           | Java                  | Order book, ledger, the pure engine core, the single-writer shell, WAL format |
 | `:matching-service` | Kotlin                | Hosts the engine off Kafka, translates facts to events, owns metrics          |
 | `:app`              | Kotlin, Spring Boot 4 | Gateway: JWT auth, order REST, market-data WebSocket, trades tape, candles    |
-| `:agent-crowd`      | Kotlin                | Seeded zero-intelligence bots with their own user rows, producing to Kafka     |
+| `:agent-crowd`      | Kotlin                | Seeded zero-intelligence bots with their own user rows, producing to Kafka    |
 | `:frontend`         | Vue 3, TypeScript     | Trading UI with a candle chart, served by nginx in front of the gateway       |
 | `:benchmark`        | Java, JMH             | Engine harnesses, see [benchmarking.md](benchmarking.md)                      |
 | `:e2e`              | Kotlin, tests only    | Testcontainers Kafka and TimescaleDB, gateway and matching service in-process |
@@ -46,15 +46,17 @@ reason's declaration order, so a reorder breaks the wire.
 
 The first byte is the type tag.
 
-| Command | Type | Size | Layout                                                                         |
-|---------|------|------|--------------------------------------------------------------------------------|
-| place   | 0    | 35B  | `[1B type][8B userId][8B clientOrderId][1B side][8B price][1B market][8B qty]` |
-| cancel  | 1    | 17B  | `[1B type][8B userId][8B clientOrderId]`                                       |
-| deposit | 2    | 26B  | `[1B type][8B userId][8B clientDepositId][1B asset][8B quantity]`              |
+| Command | Type | Size | Layout                                                                                 |
+|---------|------|------|----------------------------------------------------------------------------------------|
+| place   | 0    | 36B  | `[1B type][8B userId][8B clientOrderId][1B side][8B price][1B market][8B qty][1B stp]` |
+| cancel  | 1    | 17B  | `[1B type][8B userId][8B clientOrderId]`                                               |
+| deposit | 2    | 26B  | `[1B type][8B userId][8B clientDepositId][1B asset][8B quantity]`                      |
 
 The client chooses the client order id, and the id names the order for its whole life
 ([ADR-0008](adr/0008-order-acknowledgements-and-client-order-id.md)). A place whose id is
-still open for that user is rejected. A cancel addresses the order by this id.
+still open for that user is rejected. A cancel addresses the order by this id. The last
+byte of a place is its self-trade prevention mode, numbered in the order of the table
+under [order book](#order-book).
 
 ### Public market feed
 
@@ -103,12 +105,14 @@ with the order id the engine assigned. The engine checks rejection reasons in th
 | `NSF`                       | insufficient funds, including a market buy the book prices beyond a long |
 
 A cancel of an id that is not open yields a cancel rejection and nothing public. A
-successful cancel yields a private cancellation next to the public deletion. Every match
-yields one fill per party, maker first, with that party's own ids, side and liquidity
-flag. A fill carries no counterparty and no remaining quantity. A market order is
-immediate-or-cancel, and its unfilled remainder yields an expiry
+successful cancel yields a private cancellation next to the public deletion, and so does a
+resting order cancelled to prevent a self-trade. Every match yields one fill per party,
+maker first, with that party's own ids, side and liquidity flag. A fill carries no
+counterparty and no remaining quantity. A market order is immediate-or-cancel, and its
+unfilled remainder yields an expiry
 ([ADR-0012](adr/0012-market-orders-expire-and-balances-are-published.md)). An accepted
-quantity therefore equals its fills plus its expired quantity. Deposits echo their client
+market quantity therefore equals its fills plus its expired quantity. The remainder of a
+limit order stopped to prevent a self-trade expires too. Deposits echo their client
 deposit id and quantity.
 
 A balance change carries the available and the reserved amount of one asset after a
@@ -137,6 +141,16 @@ and the book announces it from the branch that puts it into its level. The book 
 only place that decides whether an order rests. A market remainder never rests and is
 announced as expired. The book returns its facts in the order things happened.
 
+A user never trades with themselves. When an incoming order meets a resting order of the
+same user, the incoming order's mode decides
+([ADR-0017](adr/0017-self-trade-prevention-mode-travels-with-the-order.md)):
+
+| Mode           | Resting order | Incoming order        |
+|----------------|---------------|-----------------------|
+| `CANCEL_MAKER` | cancelled     | keeps matching        |
+| `CANCEL_TAKER` | stays         | its remainder expires |
+| `CANCEL_BOTH`  | cancelled     | its remainder expires |
+
 Resting orders are indexed by user and client order id. The index answers the duplicate
 check and finds the order a cancel removes. The book also prices the executable part of a
 market buy for the funds check. It has no clock, no sequence numbers and no knowledge of
@@ -151,8 +165,7 @@ the single spot pair. It runs inside the single-writer hot path
 A buy reserves cash at its limit price, and a market buy at the price the book quotes. A
 sell reserves tokens. A trade credits the receiving legs and takes the paying legs from
 the reserved amounts. A buying taker gets back the price improvement on its limit. A cancel
-releases the remainder's reservation, and so does an expired market sell. A deposit
-credits.
+releases the remainder's reservation, and so does an expiry. A deposit credits.
 
 Reserving moves funds from available to reserved, and a release moves them back
 ([ADR-0015](adr/0015-reserved-in-wallet.md)). The reserved amount equals the remaining
@@ -211,11 +224,11 @@ Production adapters live in the matching service; tests and benchmarks use in-me
 
 The first byte is the record kind.
 
-| Record  | Tag | Size | Layout                                                                                                              |
-|---------|-----|------|---------------------------------------------------------------------------------------------------------------------|
-| cancel  | 0   | 33B  | `[1B tag][8B sourceOffset][8B timestamp][8B clientOrderId][8B userId]`                                              |
-| place   | 1   | 51B  | `[1B tag][8B sourceOffset][8B timestamp][8B userId][8B clientOrderId][1B side][8B price][1B market][8B qty]`        |
-| deposit | 2   | 42B  | `[1B tag][8B sourceOffset][8B timestamp][8B userId][8B clientDepositId][1B asset][8B quantity]`                     |
+| Record  | Tag | Size | Layout                                                                                                               |
+|---------|-----|------|----------------------------------------------------------------------------------------------------------------------|
+| cancel  | 0   | 33B  | `[1B tag][8B sourceOffset][8B timestamp][8B clientOrderId][8B userId]`                                               |
+| place   | 1   | 52B  | `[1B tag][8B sourceOffset][8B timestamp][8B userId][8B clientOrderId][1B side][8B price][1B market][8B qty][1B stp]` |
+| deposit | 2   | 42B  | `[1B tag][8B sourceOffset][8B timestamp][8B userId][8B clientDepositId][1B asset][8B quantity]`                      |
 
 Every record carries the Kafka offset of its command and the timestamp the writer sampled
 for it. An unknown kind fails loud. The WAL file frames each record with a length and a
@@ -292,12 +305,12 @@ a 500 without detail; its message is logged, never returned.
 
 ### Feed consumers
 
-| Consumer           | Feed    | Group            | Offset reset | Sink                                           |
-|--------------------|---------|------------------|--------------|------------------------------------------------|
-| WebSocket fanout   | market  | one per instance | `latest`     | the event stream, one frame per event          |
-| trades tape        | market  | one stable group | `earliest`   | the trades hypertable, one insert per poll     |
-| account projection | account | one stable group | `earliest`   | the account tables, one transaction per poll   |
-| order book         | market  | none             | offset 0     | the in-memory book, then the book stream       |
+| Consumer           | Feed    | Group            | Offset reset | Sink                                         |
+|--------------------|---------|------------------|--------------|----------------------------------------------|
+| WebSocket fanout   | market  | one per instance | `latest`     | the event stream, one frame per event        |
+| trades tape        | market  | one stable group | `earliest`   | the trades hypertable, one insert per poll   |
+| account projection | account | one stable group | `earliest`   | the account tables, one transaction per poll |
+| order book         | market  | none             | offset 0     | the in-memory book, then the book stream     |
 
 The fanout is stateless, so a fresh instance wants only what happens from now on. The
 tape and the account projection must hold every event exactly once across restarts, so
@@ -510,6 +523,7 @@ working across installs and resets.
 | Candle bucket              | 5 s                                                    |
 | Candle refresh             | every 15 s, end offset 10 s, no start offset           |
 | Candle query range         | default the last hour, at most 24 h, start before end  |
+| Default self-trade mode    | `CANCEL_MAKER`, set by the gateway                     |
 | Generated client order id  | below 2^53                                             |
 | WebSocket reconnect delay  | 2 s                                                    |
 | Largest deposit            | 1 000 000 000 units of either asset, gateway only      |
