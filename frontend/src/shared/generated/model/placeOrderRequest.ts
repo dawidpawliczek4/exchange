@@ -5,6 +5,7 @@
  * Authentication, order entry, market data and account views of the exchange.
  * OpenAPI spec version: v1
  */
+import type { PlaceOrderRequestSelfTradePrevention } from './placeOrderRequestSelfTradePrevention';
 import type { PlaceOrderRequestSide } from './placeOrderRequestSide';
 
 /**
@@ -23,4 +24,6 @@ export interface PlaceOrderRequest {
      * @nullable
      */
   clientOrderId?: number | null;
+  /** Self-trade prevention: CANCEL_MAKER cancels the resting order, CANCEL_TAKER expires the incoming one, CANCEL_BOTH does both */
+  selfTradePrevention?: PlaceOrderRequestSelfTradePrevention;
 }

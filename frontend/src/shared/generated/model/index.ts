@@ -30,6 +30,7 @@ export * from './fillLiquidity';
 export * from './orderBookL2snapshot';
 export * from './ordersParams';
 export * from './placeOrderRequest';
+export * from './placeOrderRequestSelfTradePrevention';
 export * from './placeOrderRequestSide';
 export * from './placeOrderResponse';
 export * from './priceLevel';

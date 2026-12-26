@@ -26,6 +26,18 @@
         <Label for="order-quantity">Quantity</Label>
         <Input id="order-quantity" v-model.number="order.quantity" type="number" />
       </div>
+      <div class="flex flex-col gap-1.5">
+        <Label for="order-self-trade">Own order match</Label>
+        <select
+          id="order-self-trade"
+          v-model="order.selfTradePrevention"
+          class="border-input dark:bg-input/30 focus-visible:border-ring focus-visible:ring-ring/50 h-9 w-full min-w-0 rounded-md border px-2 text-sm outline-none focus-visible:ring-3"
+        >
+          <option value="CANCEL_MAKER">Cancel old</option>
+          <option value="CANCEL_TAKER">Cancel new</option>
+          <option value="CANCEL_BOTH">Cancel both</option>
+        </select>
+      </div>
       <Button type="submit">{{ order.side === 'BUY' ? 'Buy' : 'Sell' }} BASE</Button>
     </form>
 
@@ -83,6 +95,7 @@ import { Tabs, TabsList, TabsTrigger } from '@/shared/ui/tabs'
 import type {
   BalancesBalances,
   DepositRequestAsset,
+  PlaceOrderRequestSelfTradePrevention,
   PlaceOrderRequestSide,
 } from '@/shared/generated/model'
 
@@ -94,6 +107,7 @@ const order = reactive({
   type: 'LIMIT' as 'LIMIT' | 'MARKET',
   price: 0,
   quantity: 0,
+  selfTradePrevention: 'CANCEL_MAKER' as PlaceOrderRequestSelfTradePrevention,
 })
 
 const depositForm = reactive({
@@ -120,6 +134,7 @@ async function submitOrder() {
       market: order.type === 'MARKET',
       price: order.type === 'MARKET' ? 0 : order.price,
       quantity: order.quantity,
+      selfTradePrevention: order.selfTradePrevention,
     }),
   )
   lastResult.value = res.ok
