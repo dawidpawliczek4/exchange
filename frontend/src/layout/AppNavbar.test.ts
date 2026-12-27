@@ -23,14 +23,15 @@ describe('AppNavbar', () => {
     const wrapper = render(false)
 
     const links = wrapper.findAll('router-link-stub').map((link) => link.attributes('to'))
-    expect(links).toEqual(['/login', '/register'])
+    expect(links).toEqual(['/', '/login', '/register'])
     expect(wrapper.find('[aria-label="Profile"]').exists()).toBe(false)
   })
 
-  it('shows only the profile link when logged in', () => {
+  it('shows the profile menu instead of sign in when logged in', () => {
     const wrapper = render(true)
 
     expect(wrapper.find('[aria-label="Profile"]').exists()).toBe(true)
-    expect(wrapper.findAll('router-link-stub')).toHaveLength(0)
+    const links = wrapper.findAll('router-link-stub').map((link) => link.attributes('to'))
+    expect(links).toEqual(['/'])
   })
 })
