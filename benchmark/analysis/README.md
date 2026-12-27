@@ -35,6 +35,18 @@ across forks and iterations, not averaging of percentile tables) and renders the
 latency-vs-percentile figure. Annotation defaults (`@Fork(10)`) are sized for the
 final campaign; for exploration override from the CLI: `-f 3 -wi 3 -i 5`.
 
+The throughput sweep runs from the jar too. Its score is the time for all `orders`, so
+throughput is `orders` divided by the score. The per-record sync variant is left out of the
+defaults, because it needs far fewer orders:
+
+```bash
+java -Dwal.dir=<disk> -jar benchmark/build/libs/benchmark-jmh.jar "EngineBenchmark|ThroughputBenchmark" \
+    -rf json -rff throughput.json
+
+java -Dwal.dir=<disk> -jar benchmark/build/libs/benchmark-jmh.jar ThroughputBenchmark \
+    -p wal=file-record -p orders=20000 -rf json -rff throughput-record.json
+```
+
 The CSV in the middle is the point. It carries the numbers *and* the environment
 they came from (`#` comments: JDK, VM flags, fork count, machine, git commit), so a
 result stays interpretable without this repo, and a reviewer can tell two runs apart.

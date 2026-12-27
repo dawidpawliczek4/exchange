@@ -11,29 +11,41 @@ stay reproducible.
 
 ## Harnesses
 
-| Harness              | Question                                     | Level                            | JMH mode                    |
-|----------------------|----------------------------------------------|----------------------------------|-----------------------------|
-| `OrderBookBenchmark` | what one book operation costs                | the pure order book, no I/O      | throughput, closed loop     |
-| `LatencyBenchmark`   | latency distribution at a given arrival rate | engine with queue, WAL in memory | single shot, lifecycle only |
-| `LatencyBenchmark`   | what durability adds                         | engine with queue, WAL on disk   | single shot, lifecycle only |
+| Harness               | Question                                            | Level                                       | JMH mode                     |
+|-----------------------|-----------------------------------------------------|---------------------------------------------|------------------------------|
+| `OrderBookBenchmark`  | what one book operation costs                       | the pure order book, no I/O                 | throughput, closed loop      |
+| `LatencyBenchmark`    | latency distribution at a given arrival rate        | engine with queue, WAL in memory            | single shot, lifecycle only  |
+| `LatencyBenchmark`    | what durability adds                                | engine with queue, WAL on disk              | single shot, lifecycle only  |
+| `EngineBenchmark`     | what the ledger costs                               | the pure engine core, no I/O                | single shot, closed loop     |
+| `ThroughputBenchmark` | the most orders the engine sustains per WAL variant | engine with queue, WAL in memory or on disk | single shot, closed loop     |
 
-| Setting         | Book harness                 | Latency harness                              |
-|-----------------|------------------------------|----------------------------------------------|
-| Forks           | 10                           | 10                                           |
-| Warmup          | 10 iterations of 1 s         | 3 iterations                                 |
-| Measurement     | 20 iterations of 1 s         | 5 iterations of 5 s                          |
-| Heap            | 2 GB, fixed and pre-touched  | JVM default                                  |
-| Work per unit   | 50 000 orders per invocation | 5 s of arrivals per iteration                |
-| Parameter       | spread 10, 100, 1000, 10 000 | arrival rate 100/s, 1k/s, 10k/s, 100k/s      |
-| WAL             | none                         | memory; disk synced per batch, record, never |
-| State           | fresh book per invocation    | fresh engine and WAL per iteration           |
-| Workload spread | the parameter                | 100                                          |
+| Setting         | Book harness                 | Latency harness                              | Throughput harness                                                |
+|-----------------|------------------------------|----------------------------------------------|-------------------------------------------------------------------|
+| Forks           | 10                           | 10                                           | 10                                                                |
+| Warmup          | 10 iterations of 1 s         | 3 iterations                                 | 5 iterations                                                      |
+| Measurement     | 20 iterations of 1 s         | 5 iterations of 5 s                          | 10 iterations                                                     |
+| Heap            | 4 GB, fixed and pre-touched  | 4 GB, fixed and pre-touched                  | 4 GB, fixed and pre-touched                                       |
+| Work per unit   | 50 000 orders per invocation | 5 s of arrivals per iteration                | 2 000 000 orders per iteration; 20 000 when each record is synced |
+| Parameter       | spread 10, 100, 1000, 10 000 | arrival rate 100/s, 1k/s, 10k/s, 100k/s      | WAL variant; 500, 4096, 65 536 orders in flight                   |
+| WAL             | none                         | memory; disk synced per batch, record, never | memory; disk synced per batch, record, never                      |
+| State           | fresh book per invocation    | fresh engine and WAL per iteration           | fresh engine and WAL per iteration, after a full GC               |
+| Workload spread | the parameter                | 100                                          | 100                                                               |
+
+Archived runs up to September 2026 used a 2 GB heap in the book harness and the JVM
+default in the latency harness.
 
 The workload is deterministic with seed 42. It holds limit orders only, priced uniformly
 within the spread around 10 000. Sides are a fair coin and quantities run from 1 to 10.
 The latency harness first deposits both assets for each of its 100 users, outside the
 measured part, so the ledger covers every order. It counts the engine's facts and fails
 an iteration in which any order was not accepted.
+
+The throughput harness submits a batch of orders as fast as it can, waits for all of them
+and takes the next batch, as the matching service does. The batch size is the in-flight
+limit. The smallest matches the default Kafka poll and the largest fills the queue. The
+clock stops at the last completion, and orders divided by that time is the throughput. It fails an iteration in which
+any order was not accepted. The engine harness has the same settings, but applies the orders
+on one thread and has no WAL.
 
 The latency harness is an open loop with intended start times. The generator fires on a
 fixed schedule whether or not the engine keeps up. Latency runs from the intended start to
