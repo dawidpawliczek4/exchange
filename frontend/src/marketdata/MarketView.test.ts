@@ -10,6 +10,7 @@ const api = vi.hoisted(() => ({
   orders: vi.fn<() => Promise<unknown>>(),
   postOrder: vi.fn<() => Promise<unknown>>(),
 }))
+const bookSide = vi.hoisted(() => ({ height: 160 }))
 const { push } = vi.hoisted(() => ({ push: vi.fn<(to: string) => Promise<void>>() }))
 
 vi.mock('@/shared/generated', () => api)
@@ -33,6 +34,7 @@ vi.mock('@vueuse/core', async (original) => {
   const { onMounted, ref } = await import('vue')
   return {
     ...(await original<typeof import('@vueuse/core')>()),
+    useElementSize: () => ({ width: ref(300), height: ref(bookSide.height) }),
     useWebSocket: (_: string, options: { onConnected: () => void }) => {
       onMounted(options.onConnected)
       return { status: ref('OPEN') }
@@ -71,6 +73,7 @@ describe('MarketView', () => {
   beforeEach(() => {
     vi.useFakeTimers()
     vi.resetAllMocks()
+    bookSide.height = 160
     api.balances.mockResolvedValue({
       data: { balances: { QUOTE: { available: 7500, reserved: 250 } } },
     })
@@ -135,5 +138,27 @@ describe('MarketView', () => {
     expect(wrapper.text()).toContain('to see your orders')
     expect(api.balances).not.toHaveBeenCalled()
     expect(api.orders).not.toHaveBeenCalled()
+  })
+
+  it('fills the height of the order book with levels and their totals', async () => {
+    bookSide.height = 40
+    api.book.mockResolvedValue({
+      data: {
+        seq: 1,
+        bids: [
+          { price: 99, quantity: 5 },
+          { price: 98, quantity: 7 },
+          { price: 97, quantity: 9 },
+        ],
+        asks: [],
+      },
+    })
+    await render(false)
+
+    const rows = wrapper.findAll('[data-testid="book-level"]')
+    expect(rows.map((row) => row.findAll('span').map((cell) => cell.text()))).toEqual([
+      ['99', '5', '5'],
+      ['98', '7', '12'],
+    ])
   })
 })
