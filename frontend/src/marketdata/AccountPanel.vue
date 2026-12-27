@@ -1,6 +1,7 @@
 <template>
-  <div class="flex flex-col gap-6 p-3">
-    <form class="flex flex-col gap-3" @submit.prevent="submitOrder">
+  <div class="flex flex-col">
+    <form class="flex flex-col gap-3 p-3" @submit.prevent="submitOrder">
+      <h2 class="text-sm font-semibold">Order form</h2>
       <Tabs v-model="order.side">
         <TabsList class="w-full">
           <TabsTrigger
@@ -53,17 +54,16 @@
         </select>
       </div>
       <Button type="submit" :class="submitColor">{{ submitLabel }}</Button>
+      <p v-if="auth.isAuthenticated && lastResult" class="text-fg-muted text-xs">
+        {{ lastResult }}
+      </p>
     </form>
-
-    <template v-if="auth.isAuthenticated">
-      <p v-if="lastResult" class="text-fg-muted text-xs">{{ lastResult }}</p>
-      <AccountFunds />
-    </template>
+    <AccountFunds v-if="auth.isAuthenticated" class="border-t p-3" />
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/auth/store'
 import AccountFunds from '@/marketdata/AccountFunds.vue'
@@ -81,7 +81,7 @@ import type {
 const auth = useAuthStore()
 const router = useRouter()
 
-const order = reactive({
+const order = ref({
   side: 'BUY' as PlaceOrderRequestSide,
   type: 'LIMIT' as 'LIMIT' | 'MARKET',
   price: '' as number | '',
@@ -93,12 +93,12 @@ const lastResult = ref('')
 
 const submitLabel = computed(() => {
   if (!auth.isAuthenticated) return 'Sign in to trade'
-  return order.side === 'BUY' ? 'Buy BASE' : 'Sell BASE'
+  return order.value.side === 'BUY' ? 'Buy BASE' : 'Sell BASE'
 })
 
 const submitColor = computed(() => {
   if (!auth.isAuthenticated) return ''
-  return order.side === 'BUY'
+  return order.value.side === 'BUY'
     ? 'bg-up text-surface hover:bg-up/90'
     : 'bg-down text-surface hover:bg-down/90'
 })
@@ -111,11 +111,11 @@ async function submitOrder() {
 
   const res = await safeRequest(
     postOrder({
-      side: order.side,
-      market: order.type === 'MARKET',
-      price: order.type === 'MARKET' ? 0 : Number(order.price),
-      quantity: Number(order.quantity),
-      selfTradePrevention: order.selfTradePrevention,
+      side: order.value.side,
+      market: order.value.type === 'MARKET',
+      price: order.value.type === 'MARKET' ? 0 : Number(order.value.price),
+      quantity: Number(order.value.quantity),
+      selfTradePrevention: order.value.selfTradePrevention,
     }),
   )
   lastResult.value = res.ok

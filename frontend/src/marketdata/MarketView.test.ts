@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { DOMWrapper, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 
 const api = vi.hoisted(() => ({
   balances: vi.fn<() => Promise<unknown>>(),
@@ -69,6 +69,14 @@ function orderForm() {
   return wrapper.get('form')
 }
 
+function depositButton() {
+  return wrapper.findAll('button').find((button) => button.text() === 'Deposit')
+}
+
+function depositDialog() {
+  return new DOMWrapper(document.body).find('[role="dialog"]')
+}
+
 describe('MarketView', () => {
   beforeEach(() => {
     vi.useFakeTimers()
@@ -96,6 +104,7 @@ describe('MarketView', () => {
     expect(wrapper.text()).toContain('99')
     expect(wrapper.text()).toContain('to see your orders')
     expect(wrapper.text()).not.toContain('Balances')
+    expect(depositButton()).toBeUndefined()
     expect(api.balances).not.toHaveBeenCalled()
     expect(api.orders).not.toHaveBeenCalled()
   })
@@ -123,6 +132,38 @@ describe('MarketView', () => {
 
     expect(api.postOrder).toHaveBeenCalledTimes(1)
     expect(push).not.toHaveBeenCalled()
+  })
+
+  it('deposits from a dialog, closes it and refreshes the balances', async () => {
+    api.deposit.mockResolvedValue({ data: { clientDepositId: 1 } })
+    await render(true)
+    api.balances.mockClear()
+
+    await depositButton()!.trigger('click')
+    await flushPromises()
+    await depositDialog().get('#deposit-amount').setValue('500')
+    await depositDialog().get('form').trigger('submit')
+    await flushPromises()
+
+    expect(api.deposit).toHaveBeenCalledExactlyOnceWith({ asset: 'BASE', quantity: 500 })
+    expect(depositDialog().exists()).toBe(false)
+    expect(api.balances).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the deposit dialog open with the amount when the deposit fails', async () => {
+    api.deposit.mockRejectedValue(new Error('offline'))
+    await render(true)
+    api.balances.mockClear()
+
+    await depositButton()!.trigger('click')
+    await flushPromises()
+    await depositDialog().get('#deposit-amount').setValue('500')
+    await depositDialog().get('form').trigger('submit')
+    await flushPromises()
+
+    expect(depositDialog().text()).toContain('Could not reach the server')
+    expect(depositDialog().get<HTMLInputElement>('#deposit-amount').element.value).toBe('500')
+    expect(api.balances).not.toHaveBeenCalled()
   })
 
   it('drops private data and stops polling on sign out', async () => {
