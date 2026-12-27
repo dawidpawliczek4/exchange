@@ -68,7 +68,7 @@ is the advisor's call. Advisor: dr Wiktor Zychla.
 
 Details are decided when this work starts.
 
-- [ ] Terraform: VPC, EKS, node group, IAM with IRSA, ECR; `just aws-up` and `just aws-down` create and destroy the environment, which lives only during a session
+- [ ] Terraform: VPC, EKS, node group, IAM with IRSA; `just aws-up` and `just aws-down` create and destroy the environment, which lives only during a session
 - [ ] On the cluster: Strimzi Kafka, matching service, gateway, TimescaleDB, crowd, Prometheus and Grafana
 - [ ] Ingress with TLS; JWT and database secrets through Secrets and IRSA
 - [ ] GitOps: ArgoCD syncs the manifests for AWS
