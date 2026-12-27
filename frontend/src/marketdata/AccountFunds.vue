@@ -22,17 +22,17 @@
         </TabsList>
       </Tabs>
       <div class="flex gap-2">
-        <Input
+        <FloatingInput
+          id="deposit-amount"
           v-model.number="depositForm.quantity"
           type="number"
           required
           min="1"
           :max="MAX_DEPOSIT"
-          placeholder="Amount"
-          aria-label="Deposit amount"
+          label="Amount"
           aria-describedby="deposit-limit"
         />
-        <Button type="submit" variant="outline">Deposit</Button>
+        <Button type="submit" variant="outline" class="h-12">Deposit</Button>
       </div>
       <p id="deposit-limit" class="text-fg-muted text-xs">
         Play money, up to {{ MAX_DEPOSIT.toLocaleString('en-US') }} per deposit
@@ -49,7 +49,7 @@ import { useIntervalFn } from '@vueuse/core'
 import { balances, deposit } from '@/shared/generated'
 import { safeRequest } from '@/shared/apiError'
 import { Button } from '@/shared/ui/button'
-import { Input } from '@/shared/ui/input'
+import { FloatingInput } from '@/shared/ui/input'
 import { Tabs, TabsList, TabsTrigger } from '@/shared/ui/tabs'
 import type { BalancesBalances, DepositRequestAsset } from '@/shared/generated/model'
 
@@ -60,7 +60,7 @@ const numberFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 }
 
 const depositForm = reactive({
   asset: 'BASE' as DepositRequestAsset,
-  quantity: 0,
+  quantity: '' as number | '',
 })
 
 const balanceByAsset = ref<BalancesBalances>({})
@@ -77,7 +77,7 @@ async function loadBalances() {
 
 async function submitDeposit() {
   const res = await safeRequest(
-    deposit({ asset: depositForm.asset, quantity: depositForm.quantity }),
+    deposit({ asset: depositForm.asset, quantity: Number(depositForm.quantity) }),
   )
   lastResult.value = res.ok
     ? `deposit sent, clientDepositId ${res.data.clientDepositId}`
