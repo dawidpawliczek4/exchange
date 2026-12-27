@@ -16,7 +16,16 @@
         </ResizablePanel>
         <ResizableHandle with-handle />
         <ResizablePanel :default-size="40" class="flex flex-col">
-          <OrderHistory />
+          <OrderHistory v-if="auth.isAuthenticated" />
+          <section v-else class="bg-surface flex min-h-0 flex-1 flex-col">
+            <h2 class="px-4 pt-3 pb-2 text-sm font-semibold">Orders</h2>
+            <p class="text-fg-muted m-auto p-4 text-sm">
+              <RouterLink to="/login" class="text-primary hover:underline">Sign in</RouterLink>
+              to see your orders, or
+              <RouterLink to="/register" class="text-primary hover:underline">register</RouterLink>
+              to start trading
+            </p>
+          </section>
         </ResizablePanel>
       </ResizablePanelGroup>
     </ResizablePanel>
@@ -30,8 +39,10 @@
 
 <script setup lang="ts">
 import { onMounted, onUnmounted, shallowRef, useTemplateRef } from 'vue'
+import { RouterLink } from 'vue-router'
 import { useWebSocket } from '@vueuse/core'
 import { createChart, CandlestickSeries, type IChartApi, type ISeriesApi } from 'lightweight-charts'
+import { useAuthStore } from '@/auth/store'
 import { safeRequest } from '@/shared/apiError'
 import { applyTrade, isTrade, toBar, type Bar, type MarketFrame } from './candles'
 import { Badge } from '@/shared/ui/badge'
@@ -52,6 +63,8 @@ const STATUS_VARIANT = {
   OPEN: 'up',
   CLOSED: 'down',
 } as const
+
+const auth = useAuthStore()
 
 const containerEl = useTemplateRef<HTMLDivElement>('containerEl')
 const chart = shallowRef<IChartApi>()

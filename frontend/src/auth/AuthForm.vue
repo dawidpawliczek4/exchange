@@ -45,14 +45,16 @@
           </Button>
         </form>
       </CardContent>
-      <CardFooter class="text-muted-foreground justify-center text-xs">
+      <CardFooter class="text-muted-foreground flex-col gap-2 text-xs">
         <p><slot /></p>
+        <RouterLink to="/" class="hover:underline">Back to market</RouterLink>
       </CardFooter>
     </Card>
   </main>
 </template>
 
 <script setup lang="ts">
+import { RouterLink } from 'vue-router'
 import { Button } from '@/shared/ui/button'
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/shared/ui/card'
 import { Input } from '@/shared/ui/input'
