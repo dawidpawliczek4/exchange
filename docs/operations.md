@@ -54,8 +54,8 @@ before committing.
 | `WAL_SYNC`                              | matching service        | `batch`; also `record` and `none`           |
 | `SPRING_KAFKA_BOOTSTRAP_SERVERS`        | gateway                 | `localhost:9092`                            |
 | `SPRING_DATASOURCE_URL`                 | gateway                 | `jdbc:postgresql://localhost:5432/exchange` |
-| `SPRING_DATASOURCE_USERNAME`            | gateway                 | `exchange`                                  |
-| `SPRING_DATASOURCE_PASSWORD`            | gateway                 | `exchange`                                  |
+| `POSTGRES_USER`                         | gateway                 | `exchange`                                  |
+| `POSTGRES_PASSWORD`                     | gateway                 | `exchange`                                  |
 | `EXCHANGE_PROJECTION_RETRY_INTERVAL_MS` | gateway                 | 1000                                        |
 | `EXCHANGE_API_DOCS_ENABLED`             | gateway                 | true                                        |
 | `JWT_SECRET`                            | gateway                 | a development key                           |
@@ -132,11 +132,11 @@ The manifests are a Kustomize base with one overlay per cluster. The base holds 
 namespaces and a Strimzi-managed Kafka with its topics. It also holds the database, the
 matching service with its journal volume, the gateway and the frontend behind nginx.
 
-| Overlay   | Images from                 | Traffic enters through           | Secrets                                    |
-|-----------|-----------------------------|----------------------------------|--------------------------------------------|
-| `kind`    | the local Docker build      | a port forward                   | development defaults                       |
-| `eks`     | GitHub's container registry | Cloudflare and an AWS balancer   | JWT key and DNS token from a local file    |
-| `homelab` | GitHub's container registry | a Cloudflare Tunnel, LAN and VPN | JWT key and tunnel token from a local file |
+| Overlay   | Images from                 | Traffic enters through           | Secrets                                                    |
+|-----------|-----------------------------|----------------------------------|------------------------------------------------------------|
+| `kind`    | the local Docker build      | a port forward                   | development defaults                                       |
+| `eks`     | GitHub's container registry | Cloudflare and an AWS balancer   | JWT key, database login and DNS token from a local file    |
+| `homelab` | GitHub's container registry | a Cloudflare Tunnel, LAN and VPN | JWT key, database login and tunnel token from a local file |
 
 Every overlay pulls the Strimzi operator at a pinned version. The deploy, monitoring and
 status recipes take the environment's name and default to `kind`. Each picks the matching
@@ -188,7 +188,12 @@ just monitoring homelab
 ```
 
 The homelab and EKS overlays share one set of image tags. To release a new version, set
-them to a published commit hash and deploy again. Deploying a changed secret restarts the pods that read it.
+them to a published commit hash and deploy again. Deploying a changed secret restarts the
+pods that read it.
+
+The database takes its user and password from the secret only when its volume is empty. To
+change the password later, change it in the database first, then in `secrets.env`, and
+deploy. The gateway opens no new database connections in between.
 
 nginx limits requests per client address and answers 429 above the limit.
 

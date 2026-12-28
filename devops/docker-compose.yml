@@ -54,8 +54,8 @@ services:
     environment:
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/exchange
-      SPRING_DATASOURCE_USERNAME: exchange
-      SPRING_DATASOURCE_PASSWORD: exchange
+      POSTGRES_USER: exchange
+      POSTGRES_PASSWORD: exchange
     depends_on:
       kafka:
         condition: service_healthy

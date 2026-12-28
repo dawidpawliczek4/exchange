@@ -3,3 +3,9 @@ kind: Kustomization
 resources:
   - ../../strimzi
   - ../../base
+secretGenerator:
+  - name: exchange-secrets
+    namespace: exchange
+    literals:
+      - POSTGRES_USER=exchange
+      - POSTGRES_PASSWORD=exchange

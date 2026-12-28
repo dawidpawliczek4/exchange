@@ -26,5 +26,21 @@ patches:
       - op: add
         path: /spec/template/spec/containers/0/env/-
         value:
+          name: POSTGRES_USER 
+          valueFrom:
+            secretKeyRef:
+              name: exchange-secrets
+              key: POSTGRES_USER
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: POSTGRES_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: exchange-secrets
+              key: POSTGRES_PASSWORD
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
           name: EXCHANGE_API_DOCS_ENABLED
           value: "false"

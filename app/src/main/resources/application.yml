@@ -13,8 +13,8 @@ spring:
             value-deserializer: org.apache.kafka.common.serialization.ByteArrayDeserializer
     datasource:
         url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/exchange}
-        username: ${SPRING_DATASOURCE_USERNAME:exchange}
-        password: ${SPRING_DATASOURCE_PASSWORD:exchange}
+        username: ${POSTGRES_USER:exchange}
+        password: ${POSTGRES_PASSWORD:exchange}
     jpa:
         hibernate:
             ddl-auto: validate
