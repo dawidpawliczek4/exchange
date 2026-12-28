@@ -2,6 +2,8 @@ package com.dawidpawliczek.matching
 
 import com.dawidpawliczek.contracts.SelfTradePrevention
 import com.dawidpawliczek.contracts.Side
+import com.dawidpawliczek.contracts.Topics
+import com.dawidpawliczek.contracts.command.CancelOrderCommand
 import com.dawidpawliczek.contracts.command.Command
 import com.dawidpawliczek.contracts.command.PlaceOrderCommand
 import com.dawidpawliczek.contracts.event.AccountEvent
@@ -15,9 +17,15 @@ import com.dawidpawliczek.engine.ports.EngineOutput
 import com.dawidpawliczek.matching.adapter.FeedTranslator
 import com.dawidpawliczek.matching.adapter.FileCommandSegmentedLog
 import com.dawidpawliczek.matching.adapter.FileSnapshotStore
+import org.apache.kafka.clients.admin.AlterConfigOp
+import org.apache.kafka.clients.admin.ConfigEntry
 import org.apache.kafka.clients.consumer.OffsetAndMetadata
+import org.apache.kafka.common.config.ConfigResource
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTimeoutPreemptively
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
+import java.time.Duration
 
 class MatchingRunnerCrashRecoveryTest : MatchingRunnerTestBase() {
     // What a run publishes for seeds(), sell(100, 5), buy(100, 5), the start of both crash tests.
@@ -234,5 +242,86 @@ class MatchingRunnerCrashRecoveryTest : MatchingRunnerTestBase() {
 
         // and: the account feed repeats the buy's seven events, 7..13, after the 13 already published
         assertEquals((1L..13L) + (7L..13L), readAllAccountEvents().map { it.second.seq() })
+    }
+
+    private fun setMarketTopicConfig(
+        name: String,
+        value: String?,
+    ) {
+        val type = if (value == null) AlterConfigOp.OpType.DELETE else AlterConfigOp.OpType.SET
+        val topic = ConfigResource(ConfigResource.Type.TOPIC, Topics.EVENTS_MARKET)
+        admin().use {
+            it
+                .incrementalAlterConfigs(mapOf(topic to listOf(AlterConfigOp(ConfigEntry(name, value), type))))
+                .all()
+                .get()
+        }
+    }
+
+    // An event Kafka refuses stops the service before the offset commit, and a restart publishes it.
+    @Test
+    fun eventsKafkaRefusedArePublishedAfterARestart() {
+        // given: two deposits and a resting sell at offsets 0..2, published and committed
+        createTopics()
+        withRunner { runner ->
+            produceCommands(*seeds(), sell(100, 5))
+            awaitCommitted(3)
+
+            // when: Kafka refuses the event of the sell at offset 3
+            setMarketTopicConfig("max.message.bytes", "1")
+            produceCommands(sell(101, 5))
+
+            // then: the service stops and the offset stays uncommitted
+            assertTimeoutPreemptively(Duration.ofSeconds(30)) {
+                assertThrows<IllegalStateException> { runner.awaitTermination() }
+            }
+            assertEquals(3L, committedOffset())
+        }
+
+        // when: Kafka accepts events again, the service restarts and takes one more sell
+        setMarketTopicConfig("max.message.bytes", null)
+        withRunner { _ ->
+            produceCommands(sell(102, 5))
+            awaitCommitted(5)
+        }
+
+        // then: the feed holds one event per sell, without a gap
+        assertEquals(listOf(1L, 2L, 3L), readAllMarketEvents().map { it.seq() })
+    }
+
+    // Kafka refuses one event and would accept the next, and the next one still never overtakes it.
+    @Test
+    fun noEventFollowsOneThatKafkaRefused() {
+        // given: two deposits and two resting sells at offsets 0..3, published and committed
+        createTopics()
+        val cancelled = sell(101, 5)
+        withRunner { _ ->
+            produceCommands(*seeds(), sell(100, 5), cancelled)
+            awaitCommitted(4)
+        }
+
+        // when: one poll holds a trade over the size limit and a cancel under it.
+        // A batch with one event takes 124 bytes for a trade and 99 for a deletion.
+        setMarketTopicConfig("max.message.bytes", "110")
+        produceCommands(buy(100, 5), CancelOrderCommand(cancelled.userId(), cancelled.clientOrderId()))
+        withRunner { runner ->
+            assertTimeoutPreemptively(Duration.ofSeconds(30)) {
+                assertThrows<IllegalStateException> { runner.awaitTermination() }
+            }
+        }
+
+        // then: neither event is in the feed and the offset stays uncommitted
+        assertEquals(listOf(1L, 2L), readAllMarketEvents().map { it.seq() })
+        assertEquals(4L, committedOffset())
+
+        // when: Kafka accepts events again and the service restarts
+        setMarketTopicConfig("max.message.bytes", null)
+        withRunner { _ ->
+            produceCommands(sell(102, 5))
+            awaitCommitted(7)
+        }
+
+        // then: the feed is complete and in order
+        assertEquals(listOf(1L, 2L, 3L, 4L, 5L), readAllMarketEvents().map { it.seq() })
     }
 }

@@ -250,9 +250,15 @@ wiping the journal, since there is no production data to migrate
 
 The matching service consumes the single partition of the commands topic. It hands each
 polled command to the order service and waits for every future of the poll. It then
-flushes the producer and commits the offsets, so an offset is committed only after its
-events are sent. Commits are manual, the offset reset is earliest, and the producer is
-idempotent.
+flushes the producer and commits the offsets, so an offset is committed only after Kafka
+has acknowledged its events. Commits are manual, the offset reset is earliest, and the
+producer is idempotent.
+
+The producer retries without a time limit, so an unavailable Kafka stalls the service and
+loses nothing. An event Kafka refuses for good stops the service with a failure exit code
+before the offset commit or a checkpoint. One request is in flight at a time and the first
+refusal closes the producer, so no later event overtakes the refused one. The topic then
+lacks only a tail, and recovery publishes it.
 
 The feed translator maps facts to contract events and stamps each stream's sequence
 numbers. It has no Kafka dependency. One producer sends both streams, so one flush covers
@@ -498,7 +504,7 @@ This closes the crash window between the WAL sync and the producer flush. The wa
 check in the order service covers redelivery inside one process lifetime. Recovery
 requires each feed topic to be an ordered prefix of its stream. That holds through a
 constant key on the market feed, one partition per topic, unlimited retention on both
-feed topics, an idempotent producer and one publishing thread. Splitting either topic needs a new ADR. The ledger stays the authority
+feed topics, an idempotent producer with one request in flight, and one publishing thread. Splitting either topic needs a new ADR. The ledger stays the authority
 on money ([ADR-0001](adr/0001-ledger-in-hot-path.md)).
 
 ## Observability

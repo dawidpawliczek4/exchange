@@ -29,6 +29,7 @@ import org.apache.kafka.common.serialization.ByteArrayDeserializer
 import org.apache.kafka.common.serialization.ByteArraySerializer
 import org.apache.kafka.common.serialization.StringDeserializer
 import org.apache.kafka.common.serialization.StringSerializer
+import java.lang.System.Logger.Level
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Duration
@@ -44,12 +45,18 @@ class MatchingRunner(
     private val groupId: String = "matching",
     private val syncMode: SyncMode = SyncMode.BATCH,
 ) : AutoCloseable {
+    private val log = System.getLogger(MatchingRunner::class.java.name)
+
     @Volatile
     private var stopped = false
     private var loopThread: Thread? = null
+
+    @Volatile
+    private var loopFailure: Throwable? = null
     private val commandsPartition = TopicPartition(Topics.COMMANDS, 0)
     private lateinit var producer: KafkaProducer<String, ByteArray>
     private lateinit var consumer: KafkaConsumer<String, ByteArray>
+    private lateinit var output: KafkaEngineOutput
     private lateinit var commandLog: CommandLog
     private lateinit var orderService: OrderService
     private lateinit var registry: PrometheusMeterRegistry
@@ -70,6 +77,10 @@ class MatchingRunner(
                     put(ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer::class.java.name)
                     put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, ByteArraySerializer::class.java.name)
                     put(ProducerConfig.ENABLE_IDEMPOTENCE_CONFIG, true)
+                    put(ProducerConfig.DELIVERY_TIMEOUT_MS_CONFIG, Int.MAX_VALUE)
+                    put(ProducerConfig.MAX_BLOCK_MS_CONFIG, Long.MAX_VALUE)
+                    put(ProducerConfig.MAX_IN_FLIGHT_REQUESTS_PER_CONNECTION, 1)
+                    put(ProducerConfig.BATCH_SIZE_CONFIG, PRODUCER_BATCH_BYTES)
                 },
             )
         consumer =
@@ -87,16 +98,17 @@ class MatchingRunner(
         val publishedAccountSeq = KafkaFeedWatermark.lastPublishedSeq(bootstrapServers, Topics.EVENTS_ACCOUNT)
         commandLog = FileCommandSegmentedLog(dataDir.resolve("journal"), syncMode = syncMode)
         val translator = FeedTranslator(publishedMarketSeq, publishedAccountSeq)
+        output = KafkaEngineOutput(producer, translator)
         orderService =
             OrderService(
                 commandLog,
-                KafkaEngineOutput(producer, translator),
+                output,
                 FileSnapshotStore(dataDir.resolve("snapshots")),
                 System::currentTimeMillis,
                 checkpointEveryRecords,
             )
         translator.recovered()
-        producer.flush()
+        output.flush()
         registry = PrometheusMeterRegistry(PrometheusConfig.DEFAULT)
         registry.config().commonTags("application", "matching-service")
         placeCounter = registry.counter("exchange.commands.processed", "type", "place")
@@ -114,7 +126,10 @@ class MatchingRunner(
 
     fun opsPort(): Int? = opsServer?.port
 
-    fun awaitTermination() = loopThread?.join()
+    fun awaitTermination() {
+        loopThread?.join()
+        loopFailure?.let { throw IllegalStateException("matching service stopped on a failure", it) }
+    }
 
     fun lastSourceOffset(): Long = orderService.lastSourceOffset()
 
@@ -122,6 +137,8 @@ class MatchingRunner(
         val thread = loopThread ?: return
         stopped = true
         consumer.wakeup()
+        thread.join(STOP_GRACE_MILLIS)
+        if (thread.isAlive) producer.close(Duration.ZERO)
         thread.join()
     }
 
@@ -153,10 +170,13 @@ class MatchingRunner(
                 }
 
                 CompletableFuture.allOf(*futures.toTypedArray()).join()
-                producer.flush()
+                output.flush()
                 consumer.commitSync()
             }
         } catch (_: WakeupException) {
+        } catch (e: Throwable) {
+            log.log(Level.ERROR, "matching loop stopped", e)
+            loopFailure = e
         } finally {
             opsServer?.close()
             consumer.close()
@@ -176,5 +196,10 @@ class MatchingRunner(
             is CancelOrderCommand -> cancelCounter.increment()
             is DepositCommand -> depositCounter.increment()
         }
+    }
+
+    private companion object {
+        const val STOP_GRACE_MILLIS = 5_000L
+        const val PRODUCER_BATCH_BYTES = 512 * 1024
     }
 }

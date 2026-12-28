@@ -153,6 +153,10 @@ The restarted service then starts from the snapshot and publishes the same feeds
 A fourth test puts back an older copy of the journal after a run published its events, as
 a sync that lied would leave it. The restarted service takes the lost command from Kafka
 again and publishes its events a second time under the same sequence numbers.
+A fifth test makes the broker refuse a market event for good. The service must stop with
+the offset uncommitted, and a restart must publish the event without a gap in the feed.
+A sixth test lets the broker refuse a trade and accept the smaller event after it. The
+smaller event must not reach the feed before the trade does.
 
 Two tests cover the checkpoint triggers end to end. A service with an interval of two
 records leaves a snapshot after four commands, and a POST to its HTTP port leaves one at
