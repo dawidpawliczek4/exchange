@@ -3,13 +3,13 @@ kind: Component
 images:
   - name: exchange-gateway
     newName: ghcr.io/dawidpawliczek4/exchange-gateway
-    newTag: abff97f59e2e81b24f9c295e33ae423fc7ec1bfc
+    newTag: fa725c829f2c6d96b4b14115f9c2cd8dfeb4c512
   - name: exchange-matching
     newName: ghcr.io/dawidpawliczek4/exchange-matching
-    newTag: abff97f59e2e81b24f9c295e33ae423fc7ec1bfc
+    newTag: fa725c829f2c6d96b4b14115f9c2cd8dfeb4c512
   - name: exchange-frontend
     newName: ghcr.io/dawidpawliczek4/exchange-frontend
-    newTag: 34807b4957db44e87d04cf758ec3254ab3630e05
+    newTag: fa725c829f2c6d96b4b14115f9c2cd8dfeb4c512
 patches:
   - target:
       kind: Deployment
