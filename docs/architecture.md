@@ -478,6 +478,10 @@ Kafka log decouples producers from consumers and gives downstream consumers repl
 WAL gives deterministic state reconstruction. The Kafka offset in every WAL record joins
 them idempotently.
 
+Kafka acknowledges a record before it reaches the disk, and each topic has one replica. A
+power loss can therefore cut the tail of a topic, and the system does not recover from
+that. Production needs three replicas on separate machines.
+
 On startup the matching service reads the last sequence number of each feed topic from its
 header. Recovery then replays the WAL through the same engine as live processing. It
 rebuilds the book, the ledger, the order-id counter and the offset watermark before the
