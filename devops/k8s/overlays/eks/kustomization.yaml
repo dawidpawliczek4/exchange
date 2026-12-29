@@ -6,13 +6,9 @@ resources:
   - storageclass.yaml
   - ingress.yaml
   - external-dns.yaml
+  - secrets.yaml
 components:
   - ../../components/public
-secretGenerator:
-  - name: exchange-secrets
-    namespace: exchange
-    envs:
-      - secrets.env
 patches:
   - target:
       kind: KafkaNodePool

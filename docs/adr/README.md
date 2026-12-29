@@ -27,6 +27,7 @@ their decision date.
 | [0015](0015-reserved-in-wallet.md)                                      | `BalanceChanged` carries the reserved balance next to the available one; the wallet keeps a reserved counter per asset                                  | accepted                                                                               |
 | [0016](0016-checkpoint-is-a-snapshot-taken-by-the-writer.md)            | A checkpoint is a snapshot the writer takes at a batch boundary, kept as one checksummed file                                                           | accepted                                                                               |
 | [0017](0017-self-trade-prevention-mode-travels-with-the-order.md)       | An order that meets its own user's resting order cancels that order, expires, or both; the mode travels with the order                                  | accepted                                                                               |
+| [0018](0018-eks-secrets-come-from-secrets-manager.md)                   | On EKS an operator copies secrets from AWS Secrets Manager into Kubernetes; the homelab keeps a local file                                              | accepted                                                                               |
 
 ## Template
 

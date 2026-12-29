@@ -178,3 +178,6 @@ _drain env:
       $k delete pvc --all -n "$ns" --timeout=300s
     done
     until_empty "persistent volumes" $k get pv -o name
+    if $k get crd externalsecrets.external-secrets.io >/dev/null 2>&1; then
+      $k delete externalsecret --all -n exchange --timeout=120s
+    fi

@@ -135,7 +135,7 @@ matching service with its journal volume, the gateway and the frontend behind ng
 | Overlay   | Images from                 | Traffic enters through           | Secrets                                                    |
 |-----------|-----------------------------|----------------------------------|------------------------------------------------------------|
 | `kind`    | the local Docker build      | a port forward                   | development defaults                                       |
-| `eks`     | GitHub's container registry | Cloudflare and an AWS balancer   | JWT key, database login and DNS token from a local file    |
+| `eks`     | GitHub's container registry | Cloudflare and an AWS balancer   | JWT key, database login and DNS token from Secrets Manager |
 | `homelab` | GitHub's container registry | a Cloudflare Tunnel, LAN and VPN | JWT key, database login and tunnel token from a local file |
 
 Every overlay pulls the Strimzi operator at a pinned version. The deploy, monitoring and
@@ -227,7 +227,16 @@ The account needs four things before the first deploy:
    Cloudflare zone.
 2. The zone's TLS mode set to Full (strict).
 3. A Cloudflare API token with Zone Read and DNS Edit on that zone.
-4. A `secrets.env` in the EKS overlay, copied from the example file beside it.
+4. The values below stored as one JSON object in the AWS secret `exchange/eks`. The shared
+   stack creates that secret empty.
+
+| Field               | Value                                               |
+|---------------------|-----------------------------------------------------|
+| `JWT_SECRET`        | a random key, different from the homelab's          |
+| `POSTGRES_USER`     | the user the database is created with               |
+| `POSTGRES_PASSWORD` | a random password                                   |
+| `CF_API_TOKEN`      | the Cloudflare token                                |
+| `CF_ZONE_ID`        | the zone's identifier from the Cloudflare dashboard |
 
 ```bash
 just aws-up
@@ -237,6 +246,11 @@ just aws-down
 The first creates the cluster and deploys everything to it. The second deletes the load
 balancer, the DNS record and the volumes before the cluster. Controllers create those three
 outside Terraform, so destroying the cluster alone leaves them behind and billed.
+
+An operator in the cluster copies the AWS secret into the Kubernetes secret the pods read
+([ADR-0018](adr/0018-eks-secrets-come-from-secrets-manager.md)). It refreshes the copy every
+hour and does not restart the pods. Restart them after a change. The AWS secret survives
+`just aws-down`.
 
 ## Resetting state
 
