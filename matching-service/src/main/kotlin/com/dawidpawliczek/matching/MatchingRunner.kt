@@ -15,6 +15,7 @@ import com.dawidpawliczek.matching.adapter.KafkaEngineOutput
 import com.dawidpawliczek.matching.adapter.KafkaFeedWatermark
 import com.dawidpawliczek.matching.adapter.SyncMode
 import io.micrometer.core.instrument.Counter
+import io.micrometer.core.instrument.Timer
 import io.micrometer.core.instrument.binder.jvm.JvmGcMetrics
 import io.micrometer.core.instrument.binder.kafka.KafkaClientMetrics
 import io.micrometer.prometheusmetrics.PrometheusConfig
@@ -63,6 +64,7 @@ class MatchingRunner(
     private lateinit var placeCounter: Counter
     private lateinit var cancelCounter: Counter
     private lateinit var depositCounter: Counter
+    private lateinit var commandTimer: Timer
     private lateinit var gcMetrics: JvmGcMetrics
     private lateinit var consumerMetrics: KafkaClientMetrics
     private lateinit var producerMetrics: KafkaClientMetrics
@@ -114,6 +116,7 @@ class MatchingRunner(
         placeCounter = registry.counter("exchange.commands.processed", "type", "place")
         cancelCounter = registry.counter("exchange.commands.processed", "type", "cancel")
         depositCounter = registry.counter("exchange.commands.processed", "type", "deposit")
+        commandTimer = Timer.builder("exchange.commands.latency").publishPercentileHistogram().register(registry)
         gcMetrics = JvmGcMetrics().also { it.bindTo(registry) }
         consumerMetrics = KafkaClientMetrics(consumer).also { it.bindTo(registry) }
         producerMetrics = KafkaClientMetrics(producer).also { it.bindTo(registry) }
@@ -171,6 +174,10 @@ class MatchingRunner(
 
                 CompletableFuture.allOf(*futures.toTypedArray()).join()
                 output.flush()
+                val publishedAt = System.currentTimeMillis()
+                for (record in records) {
+                    commandTimer.record(Duration.ofMillis(publishedAt - record.timestamp()))
+                }
                 consumer.commitSync()
             }
         } catch (_: WakeupException) {
