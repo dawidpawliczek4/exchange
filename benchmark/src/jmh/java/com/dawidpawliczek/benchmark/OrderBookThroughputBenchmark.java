@@ -15,7 +15,7 @@ import org.openjdk.jmh.infra.Blackhole;
         value = 10,
         jvmArgsAppend = {"-Xms4g", "-Xmx4g", "-XX:+AlwaysPreTouch"})
 @State(Scope.Thread)
-public class OrderBookBenchmark {
+public class OrderBookThroughputBenchmark {
 
     static final int BATCH = 50_000;
 

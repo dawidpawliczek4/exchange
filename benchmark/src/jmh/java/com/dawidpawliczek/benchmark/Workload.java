@@ -23,22 +23,16 @@ public final class Workload {
         return deposits;
     }
 
-    /**
-     * @param n    number of orders to generate
-     * @param seed RNG seed (fix it for reproducibility)
-     * @param spread prices land in [mid-spread, mid+spread]
-     * @return deterministic array of place-order commands
-     */
     public static PlaceOrderCommand[] generate(int n, int spread, long seed) {
         Random rnd = new Random(seed);
         PlaceOrderCommand[] cmds = new PlaceOrderCommand[n];
 
-        long mid = 10_000; // price level orders cluster around
+        long mid = 10_000;
 
         for (int i = 0; i < n; i++) {
             Side side = rnd.nextBoolean() ? Side.BUY : Side.SELL;
-            long price = mid + (rnd.nextInt(2 * spread + 1) - spread);
-            long qty = 1 + rnd.nextInt(10);
+            long price = mid + rnd.nextInt(-spread, spread + 1);
+            long qty = rnd.nextInt(1, 11);
             long userId = i % USERS;
             cmds[i] = new PlaceOrderCommand(userId, i + 1, side, price, false, qty, SelfTradePrevention.CANCEL_MAKER);
         }

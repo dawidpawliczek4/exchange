@@ -42,9 +42,10 @@ cd frontend && pnpm dev                            # UI with HMR, or ./gradlew :
 just compose-up / just demo / just compose-reset   # full stack in Docker
 ```
 
-Benchmarks: a bare `./gradlew :benchmark:jmh` runs both harnesses and takes about 30
-minutes. Read `docs/benchmarking.md` first. `benchmark/results/` is a committed archive
-behind thesis numbers; never delete or overwrite it.
+Benchmarks: a bare `./gradlew :benchmark:jmh` completes only the order book and engine
+harnesses; the order service ones need `wal.dir` and run from the jar. Read
+`docs/benchmarking.md` first. `benchmark/results/` is a committed archive behind thesis
+numbers; never delete or overwrite it.
 
 ## Module map
 

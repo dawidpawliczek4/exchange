@@ -20,13 +20,13 @@ import org.openjdk.jmh.annotations.*;
         value = 10,
         jvmArgsAppend = {"-Xms4g", "-Xmx4g", "-XX:+AlwaysPreTouch"})
 @State(Scope.Benchmark)
-public class ThroughputBenchmark {
+public class OrderServiceThroughputBenchmark {
 
     @Param({"2000000"})
     int orders;
 
-    @Param({"memory", "file-none", "file-batch"})
-    String wal;
+    @Param
+    Journal.Wal wal;
 
     @Param({"500", "4096", "65536"})
     int inFlight;

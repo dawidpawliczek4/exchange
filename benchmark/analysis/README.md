@@ -16,35 +16,38 @@ than archived. That holds only as long as the toolchain is fixed — hence the e
 in `requirements.txt`; loosen them and the thesis figures stop being reproducible.
 
 The open-loop latency benchmark writes its own archival files directly
-(`LatencyBenchmark` → `../results/<date>_<run>/latency-<wal>-p*.hlog`, one HdrHistogram
-interval log per measured iteration; `results.dir` system property picks the dir).
-`<wal>` is the journal variant; the file variants write their journal under `wal.dir`,
-by default the system temp directory, which on Linux is often memory-backed, so point
-it at a real disk:
+(`OrderServiceLatencyBenchmark` → `../results/<date>_<run>/latency-<wal>-p*.hlog`, one
+HdrHistogram interval log per measured iteration; `results.dir` system property picks
+the dir). `<wal>` is the journal variant: `Memory`, `FileNone`, `FileBatch` or
+`FileRecord`.
+
+Both order service benchmarks need `wal.dir`, an existing directory on the disk being
+measured. Every iteration creates its own subdirectory there and deletes it afterwards.
+An interrupted run leaves its `journal-*` subdirectory behind; delete it by hand.
 
 ```bash
 java -Dresults.dir=benchmark/results/$(date +%F)_latency-<machine> -Dwal.dir=<disk> \
-    -jar benchmark/build/libs/benchmark-jmh.jar LatencyBenchmark
+    -jar benchmark/build/libs/benchmark-jmh.jar OrderServiceLatencyBenchmark
 
-.venv/bin/python plot_latency.py ../results/<date>_latency-<machine> --wal file-batch -o ../figures
+.venv/bin/python plot_latency.py ../results/<date>_latency-<machine> --wal FileBatch -o ../figures
 ```
 
-`plot_latency.py` plots one journal variant, `memory` unless `--wal` says otherwise, and
-reads files without the variant in their name as `memory`. It merges the logs per arrival rate (exact histogram addition
-across forks and iterations, not averaging of percentile tables) and renders the
-latency-vs-percentile figure. Annotation defaults (`@Fork(10)`) are sized for the
+`plot_latency.py` plots one journal variant, `Memory` unless `--wal` says otherwise, and
+reads files without the variant in their name as `Memory`. It merges the logs per arrival
+rate (exact histogram addition across forks and iterations, not averaging of percentile
+tables) and renders the latency-vs-percentile figure. Annotation defaults (`@Fork(10)`) are sized for the
 final campaign; for exploration override from the CLI: `-f 3 -wi 3 -i 5`.
 
 The throughput sweep runs from the jar too. Its score is the time for all `orders`, so
-throughput is `orders` divided by the score. The per-record sync variant is left out of the
-defaults, because it needs far fewer orders:
+throughput is `orders` divided by the score. The defaults cover every journal variant, so
+name the variants: `FileRecord` syncs each order and runs separately with far fewer orders:
 
 ```bash
-java -Dwal.dir=<disk> -jar benchmark/build/libs/benchmark-jmh.jar "EngineBenchmark|ThroughputBenchmark" \
-    -rf json -rff throughput.json
+java -Dwal.dir=<disk> -jar benchmark/build/libs/benchmark-jmh.jar "EngineThroughputBenchmark|OrderServiceThroughputBenchmark" \
+    -p wal=Memory,FileNone,FileBatch -rf json -rff throughput.json
 
-java -Dwal.dir=<disk> -jar benchmark/build/libs/benchmark-jmh.jar ThroughputBenchmark \
-    -p wal=file-record -p orders=20000 -rf json -rff throughput-record.json
+java -Dwal.dir=<disk> -jar benchmark/build/libs/benchmark-jmh.jar OrderServiceThroughputBenchmark \
+    -p wal=FileRecord -p orders=20000 -rf json -rff throughput-record.json
 ```
 
 The CSV in the middle is the point. It carries the numbers *and* the environment
@@ -66,7 +69,7 @@ cd /path/to/exchange
 
 cd benchmark/analysis
 .venv/bin/python jmh_to_csv.py ../build/results/jmh/results.json \
-    --benchmark OrderBookBenchmark.matchBatch --param spread \
+    --benchmark OrderBookThroughputBenchmark.matchBatch --param spread \
     -o ../results/$(date +%F)_spread-sweep.csv
 
 .venv/bin/python plot_spread.py ../results/$(date +%F)_spread-sweep.csv -o ../figures
@@ -79,10 +82,10 @@ cd benchmark/analysis
   there looking perfectly valid. `jmh_to_csv.py` fails loudly if the requested
   `@Param` is missing, which catches the common case — but not a stale file that
   happens to have the right shape. Check the date.
-- **`LatencyBenchmark` runs too** on a bare `gradlew :benchmark:jmh` — with its
-  `@Fork(10)` defaults that appends ~half an hour. Run the latency sweep from the
-  jar as shown above; to measure only the order book, add
-  `includes = listOf("OrderBookBenchmark")` to the `jmh {}` block in
+- **The order service benchmarks fail** on a bare `gradlew :benchmark:jmh`, because
+  Gradle does not set `wal.dir`. Run them from the jar as shown above; to measure only
+  the order book, add
+  `includes = listOf("OrderBookThroughputBenchmark")` to the `jmh {}` block in
   `benchmark/build.gradle.kts`.
 
 Methodology-level caveats (laptop vs measurement machine, why 10 forks, confidence

@@ -3,10 +3,10 @@
 
     python3 plot_latency.py ../results/2026-08-27_latency-mac -o ../figures
 
-Input: HdrHistogram interval logs written by LatencyBenchmark, one file per
+Input: HdrHistogram interval logs written by OrderServiceLatencyBenchmark, one file per
 measured iteration, named latency-<wal>-p<periodNs>-f<pid>-i<NN>.hlog. Files
 without the <wal> part come from runs that had only the in-memory journal and
-count as "memory". --wal picks the journal variant to plot. All its files
+count as "Memory". --wal picks the journal variant to plot. All its files
 sharing a periodNs are merged into a single histogram (histogram addition is
 exact, unlike averaging percentile tables), so the plotted curve represents
 the full distribution across forks and iterations.
@@ -35,8 +35,8 @@ INK_MUTED = "#898781"
 GRID = "#e1e0d9"
 SERIES = ["#2a78d6", "#d6702a", "#3d9c4f", "#a04bd6", "#c23b3b"]
 
-FILE_RE = re.compile(r"latency-(?:([a-z-]+)-)?p(\d+)-f\d+-i\d+\.hlog$")
-DEFAULT_WAL = "memory"
+FILE_RE = re.compile(r"latency-(?:([A-Za-z-]+)-)?p(\d+)-f\d+-i\d+\.hlog$")
+DEFAULT_WAL = "Memory"
 
 PERCENTILE_TICKS = [0.0, 90.0, 99.0, 99.9, 99.99, 99.999]
 

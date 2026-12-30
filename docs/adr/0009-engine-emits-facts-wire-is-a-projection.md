@@ -91,5 +91,5 @@ invariant rests on.
 - Tests split along the same line. `OrderServiceTest` asserts facts.
   `FeedTranslatorTest` asserts the mapping, the per-stream numbering and the watermark
   cut. `MatchingRunnerIntegrationTest` is the proof that the wire did not change.
-- `LatencyBenchmark` now stops at the facts and no longer includes event construction.
+- `OrderServiceLatencyBenchmark` now stops at the facts and no longer includes event construction.
   Earlier archived numbers are not directly comparable on that point.

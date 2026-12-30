@@ -31,7 +31,7 @@ import org.openjdk.jmh.runner.IterationType;
 @Measurement(iterations = 5)
 @Warmup(iterations = 3)
 @State(Scope.Benchmark)
-public class LatencyBenchmark {
+public class OrderServiceLatencyBenchmark {
 
     private static final Path RESULTS_DIR =
             Paths.get(System.getProperty("results.dir", "results")).toAbsolutePath();
@@ -41,8 +41,8 @@ public class LatencyBenchmark {
     @Param({"10000000", "1000000", "100000", "10000"})
     long periodNs;
 
-    @Param({"memory", "file-none", "file-batch", "file-record"})
-    String wal;
+    @Param
+    Journal.Wal wal;
 
     Journal journal;
 
@@ -59,7 +59,7 @@ public class LatencyBenchmark {
     long iterationStartMillis;
 
     @Setup(Level.Iteration)
-    public void setUp() throws IOException, InterruptedException {
+    public void setUp() throws InterruptedException, IOException {
         journal = Journal.open(wal);
         accepted = rejected = matches = matchedQuantity = rested = 0;
         orderService = new OrderService(journal.log(), (timestamp, facts) -> count(facts), new NoSnapshotStore());

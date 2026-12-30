@@ -17,7 +17,7 @@ import org.openjdk.jmh.annotations.*;
         value = 10,
         jvmArgsAppend = {"-Xms4g", "-Xmx4g", "-XX:+AlwaysPreTouch"})
 @State(Scope.Benchmark)
-public class EngineBenchmark {
+public class EngineThroughputBenchmark {
 
     @Param({"2000000"})
     int orders;

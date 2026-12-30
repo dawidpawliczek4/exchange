@@ -2,7 +2,7 @@
 """Normalise a raw JMH JSON run into an archival CSV.
 
     python3 jmh_to_csv.py ../build/results/jmh/results.json \\
-        --benchmark OrderBookBenchmark.matchBatch --param spread \\
+        --benchmark OrderBookThroughputBenchmark.matchBatch --param spread \\
         -o ../results/2026-07-31_spread-sweep.csv
 
 The CSV is the artefact the thesis cites and the plotting script reads: raw JMH

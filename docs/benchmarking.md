@@ -11,13 +11,13 @@ stay reproducible.
 
 ## Harnesses
 
-| Harness               | Question                                            | Level                                       | JMH mode                     |
-|-----------------------|-----------------------------------------------------|---------------------------------------------|------------------------------|
-| `OrderBookBenchmark`  | what one book operation costs                       | the pure order book, no I/O                 | throughput, closed loop      |
-| `LatencyBenchmark`    | latency distribution at a given arrival rate        | engine with queue, WAL in memory            | single shot, lifecycle only  |
-| `LatencyBenchmark`    | what durability adds                                | engine with queue, WAL on disk              | single shot, lifecycle only  |
-| `EngineBenchmark`     | what the ledger costs                               | the pure engine core, no I/O                | single shot, closed loop     |
-| `ThroughputBenchmark` | the most orders the engine sustains per WAL variant | engine with queue, WAL in memory or on disk | single shot, closed loop     |
+| Harness                           | Question                                            | Level                                       | JMH mode                    |
+|-----------------------------------|-----------------------------------------------------|---------------------------------------------|-----------------------------|
+| `OrderBookThroughputBenchmark`    | what one book operation costs                       | the pure order book, no I/O                 | throughput, closed loop     |
+| `OrderServiceLatencyBenchmark`    | latency distribution at a given arrival rate        | engine with queue, WAL in memory            | single shot, lifecycle only |
+| `OrderServiceLatencyBenchmark`    | what durability adds                                | engine with queue, WAL on disk              | single shot, lifecycle only |
+| `EngineThroughputBenchmark`       | what the ledger costs                               | the pure engine core, no I/O                | single shot, closed loop    |
+| `OrderServiceThroughputBenchmark` | the most orders the engine sustains per WAL variant | engine with queue, WAL in memory or on disk | single shot, closed loop    |
 
 | Setting         | Book harness                 | Latency harness                              | Throughput harness                                                |
 |-----------------|------------------------------|----------------------------------------------|-------------------------------------------------------------------|
@@ -157,7 +157,7 @@ number.
 
 ## Backlog
 
-- [ ] Restrict a bare JMH run to the book harness; the latency harness adds half an hour
+- [ ] Restrict a bare JMH run to the book harness; the order service harnesses fail there without a journal directory
 - [ ] GC profile and a match counter, to decompose the convexity of the book-width run
 - [ ] A sampling-mode benchmark for micro-level percentiles
 - [ ] Gaussian price generator with sigma as a parameter, generated once per trial
