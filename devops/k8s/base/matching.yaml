@@ -48,9 +48,16 @@ spec:
                 - sh
                 - -c
                 - '[ $(($(date +%s) - $(stat -c %Y /tmp/alive))) -lt 30 ]'
-            initialDelaySeconds: 15
             periodSeconds: 10
             failureThreshold: 3
+          startupProbe:
+            exec:
+              command:
+                - test
+                - -f
+                - /tmp/alive
+            periodSeconds: 5
+            failureThreshold: 120
           resources:
             requests:
               memory: 512Mi
