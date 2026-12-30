@@ -65,6 +65,8 @@ class MatchingRunner(
     private lateinit var cancelCounter: Counter
     private lateinit var depositCounter: Counter
     private lateinit var commandTimer: Timer
+    private lateinit var batchEngineTimer: Timer
+    private lateinit var batchPublishTimer: Timer
     private lateinit var gcMetrics: JvmGcMetrics
     private lateinit var consumerMetrics: KafkaClientMetrics
     private lateinit var producerMetrics: KafkaClientMetrics
@@ -117,6 +119,8 @@ class MatchingRunner(
         cancelCounter = registry.counter("exchange.commands.processed", "type", "cancel")
         depositCounter = registry.counter("exchange.commands.processed", "type", "deposit")
         commandTimer = Timer.builder("exchange.commands.latency").publishPercentileHistogram().register(registry)
+        batchEngineTimer = Timer.builder("exchange.batch.engine.latency").publishPercentileHistogram().register(registry)
+        batchPublishTimer = Timer.builder("exchange.batch.publish.latency").publishPercentileHistogram().register(registry)
         gcMetrics = JvmGcMetrics().also { it.bindTo(registry) }
         consumerMetrics = KafkaClientMetrics(consumer).also { it.bindTo(registry) }
         producerMetrics = KafkaClientMetrics(producer).also { it.bindTo(registry) }
@@ -165,15 +169,21 @@ class MatchingRunner(
 
                 if (records.isEmpty) continue
 
-                val futures = ArrayList<CompletableFuture<Void>>(records.count())
-                for (record in records) {
-                    val cmd = CommandCodec.decode(record.value())
-                    futures.add(orderService.submit(cmd, record.offset()))
-                    incrementCounter(cmd)
+                batchEngineTimer.record<Unit> {
+                    val futures = ArrayList<CompletableFuture<Void>>(records.count())
+                    for (record in records) {
+                        val cmd = CommandCodec.decode(record.value())
+                        futures.add(orderService.submit(cmd, record.offset()))
+                        incrementCounter(cmd)
+                    }
+
+                    CompletableFuture.allOf(*futures.toTypedArray()).join()
                 }
 
-                CompletableFuture.allOf(*futures.toTypedArray()).join()
-                output.flush()
+                batchPublishTimer.record<Unit> {
+                    output.flush()
+                }
+
                 val publishedAt = System.currentTimeMillis()
                 for (record in records) {
                     commandTimer.record(Duration.ofMillis(publishedAt - record.timestamp()))
