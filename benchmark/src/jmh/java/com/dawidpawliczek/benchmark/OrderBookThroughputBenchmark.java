@@ -9,15 +9,15 @@ import org.openjdk.jmh.infra.Blackhole;
 
 @BenchmarkMode({Mode.Throughput})
 @OutputTimeUnit(TimeUnit.SECONDS)
-@Warmup(iterations = 10, time = 1)
-@Measurement(iterations = 20, time = 1)
+@Warmup(iterations = 5, time = 1)
+@Measurement(iterations = 10, time = 1)
 @Fork(
         value = 10,
         jvmArgsAppend = {"-Xms4g", "-Xmx4g", "-XX:+AlwaysPreTouch"})
 @State(Scope.Thread)
 public class OrderBookThroughputBenchmark {
 
-    static final int BATCH = 50_000;
+    static final int BATCH = 200_000;
 
     private PlaceOrderCommand[] workload;
     private OrderBook book;
@@ -27,19 +27,20 @@ public class OrderBookThroughputBenchmark {
     int spread;
 
     @Setup(Level.Trial)
-    public void genWorkload() {
+    public void generate() {
         workload = Workload.generate(BATCH, spread, 42L);
     }
 
     @Setup(Level.Invocation)
-    public void freshBook() {
+    public void setUp() {
         book = new OrderBook();
         idSeq = 0;
+        System.gc();
     }
 
     @Benchmark
     @OperationsPerInvocation(BATCH)
-    public void matchBatch(Blackhole bh) {
+    public void run(Blackhole bh) {
         for (PlaceOrderCommand c : workload) {
             Order order =
                     new Order(idSeq++, c.userId(), c.clientOrderId(), c.side(), c.price(), c.market(), c.quantity());

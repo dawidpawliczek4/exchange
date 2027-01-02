@@ -38,16 +38,17 @@ rate (exact histogram addition across forks and iterations, not averaging of per
 tables) and renders the latency-vs-percentile figure. Annotation defaults (`@Fork(10)`) are sized for the
 final campaign; for exploration override from the CLI: `-f 3 -wi 3 -i 5`.
 
-The throughput sweep runs from the jar too. Its score is the time for all `orders`, so
-throughput is `orders` divided by the score. The defaults cover every journal variant, so
-name the variants: `FileRecord` syncs each order and runs separately with far fewer orders:
+The throughput sweep runs from the jar too. Its score is orders per second. The defaults
+cover every journal variant, so name the variants. `FileRecord` syncs each order and runs
+separately: set `BATCH` in `OrderServiceThroughputBenchmark` to 20 000, rebuild the jar,
+and restore 200 000 afterwards. JMH does not record the constant, so the file name does:
 
 ```bash
 java -Dwal.dir=<disk> -jar benchmark/build/libs/benchmark-jmh.jar "EngineThroughputBenchmark|OrderServiceThroughputBenchmark" \
     -p wal=Memory,FileNone,FileBatch -rf json -rff throughput.json
 
 java -Dwal.dir=<disk> -jar benchmark/build/libs/benchmark-jmh.jar OrderServiceThroughputBenchmark \
-    -p wal=FileRecord -p orders=20000 -rf json -rff throughput-record.json
+    -p wal=FileRecord -p inFlight=4096 -rf json -rff throughput-record-batch20000.json
 ```
 
 The CSV in the middle is the point. It carries the numbers *and* the environment
@@ -69,7 +70,7 @@ cd /path/to/exchange
 
 cd benchmark/analysis
 .venv/bin/python jmh_to_csv.py ../build/results/jmh/results.json \
-    --benchmark OrderBookThroughputBenchmark.matchBatch --param spread \
+    --benchmark OrderBookThroughputBenchmark.run --param spread \
     -o ../results/$(date +%F)_spread-sweep.csv
 
 .venv/bin/python plot_spread.py ../results/$(date +%F)_spread-sweep.csv -o ../figures

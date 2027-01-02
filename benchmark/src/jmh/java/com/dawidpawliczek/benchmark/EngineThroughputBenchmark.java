@@ -9,18 +9,18 @@ import com.dawidpawliczek.engine.wire.PlaceRecord;
 import java.util.concurrent.TimeUnit;
 import org.openjdk.jmh.annotations.*;
 
-@BenchmarkMode(Mode.SingleShotTime)
-@OutputTimeUnit(TimeUnit.MILLISECONDS)
-@Warmup(iterations = 5)
-@Measurement(iterations = 10)
+@BenchmarkMode(Mode.Throughput)
+@OutputTimeUnit(TimeUnit.SECONDS)
+@Warmup(iterations = 5, time = 1)
+@Measurement(iterations = 10, time = 1)
 @Fork(
         value = 10,
         jvmArgsAppend = {"-Xms4g", "-Xmx4g", "-XX:+AlwaysPreTouch"})
-@State(Scope.Benchmark)
+@State(Scope.Thread)
 public class EngineThroughputBenchmark {
 
-    @Param({"2000000"})
-    int orders;
+    static final int BATCH = 200_000;
+    static final int SPREAD = 100;
 
     DepositRecord[] deposits;
     PlaceRecord[] records;
@@ -35,9 +35,9 @@ public class EngineThroughputBenchmark {
             DepositCommand c = depositCommands[i];
             deposits[i] = new DepositRecord(c.userId(), c.clientDepositId(), c.asset(), c.quantity(), i, 0);
         }
-        PlaceOrderCommand[] commands = Workload.generate(orders, 100, 42L);
-        records = new PlaceRecord[orders];
-        for (int i = 0; i < orders; i++) {
+        PlaceOrderCommand[] commands = Workload.generate(BATCH, SPREAD, 42L);
+        records = new PlaceRecord[BATCH];
+        for (int i = 0; i < BATCH; i++) {
             PlaceOrderCommand c = commands[i];
             records[i] = new PlaceRecord(
                     c.userId(),
@@ -52,7 +52,7 @@ public class EngineThroughputBenchmark {
         }
     }
 
-    @Setup(Level.Iteration)
+    @Setup(Level.Invocation)
     public void setUp() {
         accepted = 0;
         engine = new Engine();
@@ -62,14 +62,15 @@ public class EngineThroughputBenchmark {
         System.gc();
     }
 
-    @TearDown(Level.Iteration)
+    @TearDown(Level.Invocation)
     public void tearDown() {
-        if (accepted != orders) {
-            throw new IllegalStateException(accepted + " of " + orders + " orders were accepted");
+        if (accepted != BATCH) {
+            throw new IllegalStateException(accepted + " of " + BATCH + " orders were accepted");
         }
     }
 
     @Benchmark
+    @OperationsPerInvocation(BATCH)
     public void run() {
         for (PlaceRecord record : records) {
             if (engine.apply(record).getFirst() instanceof Accepted) {
